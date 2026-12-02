@@ -1,0 +1,51 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+artifacts/
+publish/
+
+# IDEs
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userprefs
+*.DotSettings.user
+
+# Test results and coverage
+TestResults/
+playwright-report/
+test-results/
+coverage*/
+*.trx
+*.coverage
+
+# Logs
+logs/
+*.log
+
+# NuGet
+*.nupkg
+*.snupkg
+
+# Local databases (SQLite)
+*.db
+*.db-shm
+*.db-wal
+
+# Local secrets and overrides
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+secrets.dev.yaml
+compose.override.yaml
+docker-compose.override.yml
+
+# Node
+node_modules/
+
+# OS files
+.DS_Store
+Thumbs.db

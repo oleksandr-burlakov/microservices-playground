@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-api
+  labels:
+    app: order-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-api
+  template:
+    metadata:
+      name: order-api
+      labels:
+        app: order-api
+    spec:
+      containers:
+        - name: order-api
+          image: order-api:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ConnectionStrings__Default
+              value: Data Source=/data/orders.db
+            - name: ProductApi__Url
+              valueFrom:
+                configMapKeyRef:
+                  name: microservices-config
+                  key: ProductApi__Url
+            - name: RabbitMq__Host
+              valueFrom:
+                configMapKeyRef:
+                  name: microservices-config
+                  key: RabbitMq__Host
+            - name: RabbitMq__Username
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: username
+            - name: RabbitMq__Password
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: password
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8080 }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080 }
+            initialDelaySeconds: 10
+          volumeMounts:
+            - mountPath: /data
+              name: data
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+      volumes:
+        - name: data
+          emptyDir: {}
+      restartPolicy: Always
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-api
+spec:
+  selector:
+    app: order-api
+  ports:
+    - protocol: TCP
+      port: 8080
+      targetPort: 8080
+  type: ClusterIP
+  

@@ -1,0 +1,35 @@
+### Docker Compose: Product API (host port 5001), Order API (host port 5000)
+@product = http://localhost:5001
+@order = http://localhost:5000
+
+### List products
+GET {{product}}/products
+
+### Get a product (Chips, fixed seed id)
+GET {{product}}/products/11111111-1111-1111-1111-111111111111
+
+### Unknown product -> 404
+GET {{product}}/products/99999999-9999-9999-9999-999999999999
+
+### Create an order (sync call to Product API + OrderCreatedEvent to RabbitMQ)
+POST {{order}}/orders
+Content-Type: application/json
+
+{
+  "productId": "22222222-2222-2222-2222-222222222222",
+  "quantity": 3
+}
+
+### List orders
+GET {{order}}/orders
+
+### Order with unknown product -> 400
+POST {{order}}/orders
+Content-Type: application/json
+
+{
+  "productId": "99999999-9999-9999-9999-999999999999",
+  "quantity": 1
+}
+
+###

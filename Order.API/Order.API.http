@@ -1,0 +1,16 @@
+@Order.API_HostAddress = http://localhost:5298
+
+GET {{Order.API_HostAddress}}/orders
+Accept: application/json
+
+###
+
+POST {{Order.API_HostAddress}}/orders
+Content-Type: application/json
+
+{
+  "productId": "11111111-1111-1111-1111-111111111111",
+  "quantity": 2
+}
+
+###

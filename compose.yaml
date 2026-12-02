@@ -1,0 +1,77 @@
+﻿services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  product.api:
+    image: product.api
+    build:
+      context: .
+      dockerfile: Product.API/Dockerfile
+    ports:
+      - "5001:8080"
+    environment:
+      ConnectionStrings__Default: Data Source=/data/products.db
+    volumes:
+      - product-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /health/live HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q 200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  order.api:
+    image: order.api
+    build:
+      context: .
+      dockerfile: Order.API/Dockerfile
+    ports:
+      - "5000:8080"
+    environment:
+      ConnectionStrings__Default: Data Source=/data/orders.db
+      ProductApi__Url: http://product.api:8080
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER:-guest}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
+    volumes:
+      - order-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q 200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      product.api:
+        condition: service_healthy
+
+  notification.worker:
+    image: notification.worker
+    build:
+      context: .
+      dockerfile: Notification.Worker/Dockerfile
+    environment:
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER:-guest}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  product-data:
+  order-data:

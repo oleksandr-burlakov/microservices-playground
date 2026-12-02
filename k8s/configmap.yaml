@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: microservices-config
+data:
+  # kv format
+  ProductApi__Url: "http://product-api:8080"
+  RabbitMq__Host: "rabbit-mq-service"
