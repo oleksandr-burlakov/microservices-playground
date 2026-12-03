@@ -1,4 +1,4 @@
-using Contracts.SharedModels;
+using Shared.Contracts.SharedModels;
 
 namespace Product.API.Models;
 

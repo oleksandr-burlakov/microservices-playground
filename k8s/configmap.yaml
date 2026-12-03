@@ -6,3 +6,4 @@ data:
   # kv format
   ProductApi__Url: "http://product-api:8080"
   RabbitMq__Host: "rabbit-mq-service"
+  Chaos__Enabled: "true"

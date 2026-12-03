@@ -1,6 +1,6 @@
-using Contracts.SharedModels;
+using Shared.Contracts.SharedModels;
 
-namespace Contracts.Events;
+namespace Shared.Contracts.Events;
 
 public class OrderCreatedEvent
 {

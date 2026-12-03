@@ -1,4 +1,4 @@
-using Contracts.SharedModels;
+using Shared.Contracts.SharedModels;
 using Microsoft.EntityFrameworkCore;
 
 namespace Product.API.Data;

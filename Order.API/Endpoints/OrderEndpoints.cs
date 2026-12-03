@@ -1,10 +1,11 @@
-using Contracts.Events;
+using Shared.Contracts.Events;
 using MassTransit;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Order.API.Communication;
 using Order.API.Data;
 using Order.API.Models;
+using Shared.Chaos;
 using OrderEntity = Order.API.Models.Order;
 
 namespace Order.API.Endpoints;
@@ -17,7 +18,7 @@ public static class OrderEndpoints
 
         group.MapGet("/", GetAll).WithName("GetOrders");
         group.MapGet("/{id:guid}", GetById).WithName("GetOrder");
-        group.MapPost("/", Create).WithName("CreateOrder");
+        group.MapPost("/", Create).WithName("CreateOrder").WithChaos();
 
         return app;
     }

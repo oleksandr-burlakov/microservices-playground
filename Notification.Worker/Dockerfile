@@ -1,4 +1,4 @@
-﻿FROM mcr.microsoft.com/dotnet/runtime:10.0 AS base
+﻿FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 USER $APP_UID
 WORKDIR /app
 
@@ -6,7 +6,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Notification.Worker/Notification.Worker.csproj", "Notification.Worker/"]
-COPY ["Contracts/Contracts.csproj", "Contracts/"]
+COPY ["Shared/Shared.csproj", "Shared/"]
 RUN dotnet restore "Notification.Worker/Notification.Worker.csproj"
 COPY . .
 WORKDIR "/src/Notification.Worker"

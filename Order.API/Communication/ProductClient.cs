@@ -1,5 +1,5 @@
 using System.Net;
-using Contracts.ProductModels;
+using Shared.Contracts.ProductModels;
 
 namespace Order.API.Communication;
 

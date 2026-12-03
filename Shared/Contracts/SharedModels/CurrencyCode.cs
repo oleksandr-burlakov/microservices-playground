@@ -1,4 +1,4 @@
-namespace Contracts.SharedModels;
+namespace Shared.Contracts.SharedModels;
 
 public enum CurrencyCode
 {

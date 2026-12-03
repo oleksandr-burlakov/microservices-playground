@@ -6,6 +6,8 @@ metadata:
     app: product-api
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: product-api
@@ -20,6 +22,11 @@ spec:
           image: product-api:dev
           imagePullPolicy: IfNotPresent
           env:
+            - name: Chaos__Enabled
+              valueFrom:
+                configMapKeyRef:
+                  name: microservices-config
+                  key: Chaos__Enabled
             - name: ConnectionStrings__Default
               value: Data Source=/data/products.db
           livenessProbe:
@@ -34,7 +41,8 @@ spec:
               name: data
       volumes:
         - name: data
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: products-data
       restartPolicy: Always
 
 ---
@@ -50,3 +58,13 @@ spec:
       port: 8080
       targetPort: 8080
   type: ClusterIP
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: products-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

@@ -1,6 +1,9 @@
 ﻿services:
   rabbitmq:
     image: rabbitmq:4-management
+    hostname: rabbitmq
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -23,6 +26,7 @@
       - "5001:8080"
     environment:
       ConnectionStrings__Default: Data Source=/data/products.db
+      Chaos__Enabled: "true"
     volumes:
       - product-data:/data
     healthcheck:
@@ -41,6 +45,7 @@
       - "5000:8080"
     environment:
       ConnectionStrings__Default: Data Source=/data/orders.db
+      Chaos__Enabled: "true"
       ProductApi__Url: http://product.api:8080
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-guest}
@@ -65,6 +70,7 @@
       context: .
       dockerfile: Notification.Worker/Dockerfile
     environment:
+      Chaos__Enabled: "true"
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-guest}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
@@ -75,3 +81,4 @@
 volumes:
   product-data:
   order-data:
+  rabbitmq-data:

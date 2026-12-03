@@ -1,12 +1,35 @@
 using MassTransit;
+using MassTransit.Logging;
+using MassTransit.Monitoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Order.API.Communication;
 using Order.API.Data;
 using Order.API.Endpoints;
 using Order.API.Options;
+using Shared.Chaos;
 
 var builder = WebApplication.CreateBuilder(args);
+
+const string serviceName = "order-service";
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService(serviceName))
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddSource(DiagnosticHeaders.DefaultListenerName)
+        .AddOtlpExporter())
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddMeter(InstrumentationOptions.MeterName)
+        .AddOtlpExporter())
+    .WithLogging(logging => logging.AddOtlpExporter());
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
@@ -24,11 +47,15 @@ builder.Services.AddDbContext<OrderDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default")
                       ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));
 
-builder.Services.AddHttpClient<ProductClient>((sp, client) =>
+builder.Services.AddChaos(builder.Configuration);
+
+var productClient = builder.Services.AddHttpClient<ProductClient>((sp, client) =>
     {
         client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<ProductApiOptions>>().Value.Url);
-    })
-    .AddStandardResilienceHandler();
+    });
+productClient.AddStandardResilienceHandler();
+// Added after the resilience handler, so it runs inside it and retries/timeouts react to the chaos.
+productClient.AddChaosHandler();
 
 builder.Services.AddMassTransit(x =>
 {

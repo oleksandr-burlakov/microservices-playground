@@ -1,11 +1,31 @@
 using Microsoft.EntityFrameworkCore;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Product.API.Data;
 using Product.API.Endpoints;
+using Shared.Chaos;
 
 var builder = WebApplication.CreateBuilder(args);
 
+const string serviceName = "product-service";
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService(serviceName))
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddOtlpExporter())
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddOtlpExporter())
+    .WithLogging(logging => logging.AddOtlpExporter());
+
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
+builder.Services.AddChaos(builder.Configuration);
 builder.Services.AddDbContext<ProductDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default")
                       ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));

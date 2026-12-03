@@ -8,7 +8,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Product.API/Product.API.csproj", "Product.API/"]
-COPY ["Contracts/Contracts.csproj", "Contracts/"]
+COPY ["Shared/Shared.csproj", "Shared/"]
 RUN dotnet restore "Product.API/Product.API.csproj"
 COPY . .
 WORKDIR "/src/Product.API"

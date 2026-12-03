@@ -1,7 +1,8 @@
-using Contracts.ProductModels;
+using Shared.Contracts.ProductModels;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Product.API.Data;
+using Shared.Chaos;
 
 namespace Product.API.Endpoints;
 
@@ -12,7 +13,7 @@ public static class ProductEndpoints
         var group = app.MapGroup("/products").WithTags("Products");
 
         group.MapGet("/", GetAll).WithName("GetProducts");
-        group.MapGet("/{id:guid}", GetById).WithName("GetProduct");
+        group.MapGet("/{id:guid}", GetById).WithName("GetProduct").WithChaos();
 
         return app;
     }

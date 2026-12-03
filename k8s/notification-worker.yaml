@@ -20,6 +20,11 @@ spec:
           image: notification-worker:dev
           imagePullPolicy: IfNotPresent
           env:
+            - name: Chaos__Enabled
+              valueFrom:
+                configMapKeyRef:
+                  name: microservices-config
+                  key: Chaos__Enabled
             - name: RabbitMq__Host
               valueFrom:
                 configMapKeyRef:

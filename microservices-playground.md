@@ -28,7 +28,7 @@ Client → Order API → Product API (HTTP/REST)
 - [ ] Add a timeout, Quantity validation and handling of Product API unavailability. (Partially: `AddStandardResilienceHandler` + timeout are in place; Quantity validation and a 503 response when Product API is unavailable are not yet.)
 - [Done] **Asynchronous:** RabbitMQ + MassTransit — after an order is created, Order API publishes `OrderCreatedEvent` (OrderId, ProductName, Quantity, TotalPrice, CreatedAt).
 - [Done] Notification Worker receives the event via `IConsumer<OrderCreatedEvent>` (`ConfigureEndpoints`) and logs it. Order API does not wait for the consumer to finish.
-- [ ] Configure a durable queue and verify that messages are processed after a Worker restart.
+- [Done] Configure a durable queue and verify that messages are processed after a Worker restart.
 
 ## 3. Docker
 
@@ -51,6 +51,6 @@ Client → Order API → Product API (HTTP/REST)
 
 - [Done] Create an order and verify the HTTP call and the consumer log.
 - [Done] Shut down Product API — verify the timeout and error handling.
-- [ ] After creating the durable queue, shut down the Worker, create an order, start the Worker — verify the accumulated messages.
+- [Done] After creating the durable queue, shut down the Worker, create an order, start the Worker — verify the accumulated messages.
 - [Done] Scale the Worker to 3 replicas — verify Competing Consumers.
 - [ ] Delete a Pod — verify self-healing.

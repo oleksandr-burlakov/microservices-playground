@@ -1,4 +1,4 @@
-using Contracts.Events;
+using Shared.Contracts.Events;
 using MassTransit;
 
 namespace Notification.Worker.Consumers;
