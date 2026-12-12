@@ -1,4 +1,14 @@
 ﻿services:
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
+    ports:
+      - 3000:3000
+      - 4317:4317
+      - 4318:4318
+      - 9090:9090
+    volumes:
+      - telemetry-data:/data
+  
   rabbitmq:
     image: rabbitmq:4-management
     hostname: rabbitmq
@@ -27,6 +37,8 @@
     environment:
       ConnectionStrings__Default: Data Source=/data/products.db
       Chaos__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+      OTEL_SERVICE_NAME: "product-service"
     volumes:
       - product-data:/data
     healthcheck:
@@ -50,6 +62,8 @@
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-guest}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+      OTEL_SERVICE_NAME: "order-service"
     volumes:
       - order-data:/data
     healthcheck:
@@ -74,6 +88,10 @@
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-guest}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+      OTEL_SERVICE_NAME: "notification-worker"
+    deploy:
+      replicas: 3
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -82,3 +100,4 @@ volumes:
   product-data:
   order-data:
   rabbitmq-data:
+  telemetry-data:

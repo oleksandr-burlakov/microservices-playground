@@ -1,3 +1,4 @@
+using Carter;
 using Shared.Contracts.ProductModels;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -6,16 +7,14 @@ using Shared.Chaos;
 
 namespace Product.API.Endpoints;
 
-public static class ProductEndpoints
+public class ProductModule : ICarterModule
 {
-    public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder app)
+    public void AddRoutes(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/products").WithTags("Products");
 
         group.MapGet("/", GetAll).WithName("GetProducts");
         group.MapGet("/{id:guid}", GetById).WithName("GetProduct").WithChaos();
-
-        return app;
     }
 
     private static async Task<Results<Ok<List<ProductDto>>, ProblemHttpResult>> GetAll(
@@ -33,6 +32,7 @@ public static class ProductEndpoints
     private static async Task<Results<Ok<ProductDto>, NotFound>> GetById(
         Guid id,
         ProductDbContext db,
+        ILogger<ProductModule> logger,
         CancellationToken cancellationToken)
     {
         var product = await db.Products.AsNoTracking()
@@ -40,6 +40,11 @@ public static class ProductEndpoints
             .Select(p => new ProductDto(p.Id, p.Name, p.Price))
             .FirstOrDefaultAsync(cancellationToken);
 
-        return product is null ? TypedResults.NotFound() : TypedResults.Ok(product);
+        if (product is null)
+        {
+            logger.LogInformation("Product with id: {id} not found", id);
+            return TypedResults.NotFound();
+        }
+        return TypedResults.Ok(product);
     }
 }

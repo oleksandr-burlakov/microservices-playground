@@ -1,3 +1,4 @@
+using Carter;
 using MassTransit;
 using MassTransit.Logging;
 using MassTransit.Monitoring;
@@ -8,17 +9,16 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Order.API.Communication;
+using Order.API.Constants;
 using Order.API.Data;
 using Order.API.Endpoints;
 using Order.API.Options;
+using Order.API.Services;
 using Shared.Chaos;
 
 var builder = WebApplication.CreateBuilder(args);
 
-const string serviceName = "order-service";
-
 builder.Services.AddOpenTelemetry()
-    .ConfigureResource(resource => resource.AddService(serviceName))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
@@ -27,10 +27,15 @@ builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
-        .AddMeter(InstrumentationOptions.MeterName)
+        .AddMeter(InstrumentationOptions.MeterName, TelemetryConstants.ProjectMeterName)
         .AddOtlpExporter())
-    .WithLogging(logging => logging.AddOtlpExporter());
+    .WithLogging(logging => logging.AddOtlpExporter(), options =>
+    {
+        options.IncludeScopes = true;
+        options.IncludeFormattedMessage = true;
+    });
 
+builder.Services.AddSingleton<IMetricService, MetricService>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
@@ -50,13 +55,14 @@ builder.Services.AddDbContext<OrderDbContext>(options =>
 builder.Services.AddChaos(builder.Configuration);
 
 var productClient = builder.Services.AddHttpClient<ProductClient>((sp, client) =>
-    {
-        client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<ProductApiOptions>>().Value.Url);
-    });
+{
+    client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<ProductApiOptions>>().Value.Url);
+});
 productClient.AddStandardResilienceHandler();
 // Added after the resilience handler, so it runs inside it and retries/timeouts react to the chaos.
 productClient.AddChaosHandler();
 
+builder.Services.AddCarter();
 builder.Services.AddMassTransit(x =>
 {
     x.UsingRabbitMq((context, cfg) =>
@@ -86,6 +92,6 @@ if (app.Environment.IsDevelopment())
 
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
-app.MapOrderEndpoints();
+app.MapCarter();
 
 app.Run();

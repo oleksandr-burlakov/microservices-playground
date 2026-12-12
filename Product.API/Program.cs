@@ -1,3 +1,4 @@
+using Carter;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -9,10 +10,7 @@ using Shared.Chaos;
 
 var builder = WebApplication.CreateBuilder(args);
 
-const string serviceName = "product-service";
-
 builder.Services.AddOpenTelemetry()
-    .ConfigureResource(resource => resource.AddService(serviceName))
     .WithTracing(tracing => tracing
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
@@ -21,7 +19,12 @@ builder.Services.AddOpenTelemetry()
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
         .AddOtlpExporter())
-    .WithLogging(logging => logging.AddOtlpExporter());
+    .WithLogging(logging => logging.AddOtlpExporter(),
+        options =>
+        {
+            options.IncludeFormattedMessage = true;
+            options.IncludeScopes = true;
+        });
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
@@ -29,6 +32,7 @@ builder.Services.AddChaos(builder.Configuration);
 builder.Services.AddDbContext<ProductDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default")
                       ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));
+builder.Services.AddCarter();
 
 var app = builder.Build();
 
@@ -48,6 +52,6 @@ if (app.Environment.IsDevelopment())
 
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
-app.MapProductEndpoints();
+app.MapCarter();
 
 app.Run();

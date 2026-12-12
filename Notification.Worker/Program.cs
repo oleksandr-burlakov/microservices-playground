@@ -12,17 +12,25 @@ using Shared.Chaos;
 
 var builder = Host.CreateApplicationBuilder(args);
 
-const string serviceName = "notification-worker";
-
 builder.Services.AddOpenTelemetry()
-    .ConfigureResource(resource => resource.AddService(serviceName))
+    .ConfigureResource(resourceBuilder =>
+    {
+        var otelServiceName = builder.Configuration["OTEL_SERVICE_NAME"] ?? "notification-worker";
+        var serviceInstanceName = Environment.MachineName;
+        resourceBuilder.AddService(otelServiceName, serviceInstanceId: serviceInstanceName);
+    })
     .WithTracing(tracing => tracing
         .AddSource(DiagnosticHeaders.DefaultListenerName)
         .AddOtlpExporter())
     .WithMetrics(metrics => metrics
         .AddMeter(InstrumentationOptions.MeterName)
         .AddOtlpExporter())
-    .WithLogging(logging => logging.AddOtlpExporter());
+    .WithLogging(logging => logging.AddOtlpExporter(),
+        options =>
+        {
+            options.IncludeFormattedMessage  = true;
+            options.IncludeScopes = true;
+        });
 
 builder.Services.AddOptions<RabbitMqOptions>()
     .BindConfiguration(RabbitMqOptions.SectionName)
