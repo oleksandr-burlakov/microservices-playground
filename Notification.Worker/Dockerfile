@@ -2,7 +2,10 @@
 USER $APP_UID
 WORKDIR /app
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS tools
+RUN dotnet tool install dotnet-ef --version 10.0.15 --tool-path /tools
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS src
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Notification.Worker/Notification.Worker.csproj", "Notification.Worker/"]
@@ -12,9 +15,16 @@ COPY ["Shared/", "Shared/"]
 COPY ["Notification.Worker/", "Notification.Worker/"]
 WORKDIR "/src/Notification.Worker"
 
-FROM build AS publish
-ARG BUILD_CONFIGURATION=Release
+FROM src AS bundle
+COPY --from=tools /tools /tools
+RUN /tools/dotnet-ef migrations bundle --configuration $BUILD_CONFIGURATION --output /app/efbundle
+
+FROM src AS publish
 RUN dotnet publish "./Notification.Worker.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+
+FROM base AS migrator
+COPY --from=bundle /app/efbundle .
+ENTRYPOINT ["./efbundle"]
 
 FROM base AS final
 WORKDIR /app

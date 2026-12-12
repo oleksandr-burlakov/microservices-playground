@@ -67,6 +67,18 @@
       postgres:
         condition: service_healthy
 
+  notification.migrator:
+    image: notification.migrator
+    build:
+      context: .
+      dockerfile: Notification.Worker/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=notifications;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   product.api:
     image: product.api
     build:
@@ -125,6 +137,7 @@
       context: .
       dockerfile: Notification.Worker/Dockerfile
     environment:
+      ConnectionStrings__Default: Host=postgres;Database=notifications;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
       Chaos__Enabled: "true"
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-guest}
@@ -136,6 +149,8 @@
     depends_on:
       rabbitmq:
         condition: service_healthy
+      notification.migrator:
+        condition: service_completed_successfully
 
 volumes:
   postgres-data:

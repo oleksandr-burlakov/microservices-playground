@@ -12,6 +12,12 @@
         <PackageReference Include="MassTransit" Version="8.5.12" />
         <PackageReference Include="MassTransit.Abstractions" Version="8.5.12" />
         <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.12" />
+        <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.12" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+          <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
         <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
         <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.12" />
         <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.21.0" />

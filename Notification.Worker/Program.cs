@@ -1,8 +1,10 @@
 using MassTransit;
 using MassTransit.Logging;
 using MassTransit.Monitoring;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Notification.Worker.Consumers;
+using Notification.Worker.Data;
 using Notification.Worker.Options;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -39,10 +41,26 @@ builder.Services.AddOptions<RabbitMqOptions>()
 
 builder.Services.AddChaos(builder.Configuration);
 
+builder.Services.AddDbContext<NotificationDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")
+                      ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));
+
 builder.Services.AddMassTransit(x =>
 {
+    x.AddEntityFrameworkOutbox<NotificationDbContext>(o => o.UsePostgres());
+    x.AddConfigureEndpointsCallback((context, _, endpoint) =>
+    {
+        endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(5)));
+        endpoint.UseEntityFrameworkOutbox<NotificationDbContext>(context, options =>
+        {
+            options.MessageDeliveryLimit = 100;
+            options.MessageDeliveryTimeout = TimeSpan.FromSeconds(45);
+        });
+    });
+
     x.AddConsumer<OrderCreatedConsumer>((context, consumer) => consumer.UseChaos(context));
 
+    
     x.UsingRabbitMq((context, cfg) =>
     {
         var rabbit = context.GetRequiredService<IOptions<RabbitMqOptions>>().Value;

@@ -75,9 +75,9 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 
 **Direction:** no lost events, no duplicate side effects.
 
-- [ ] Add a retry policy (`UseMessageRetry`) to the consumer.
-- [ ] Make the consumer throw on purpose and inspect the `_error` queue in RabbitMQ Management.
-- [ ] Make the consumer idempotent, so a redelivered message does not send a second notification.
+- [Done] Add a retry policy (`UseMessageRetry`) to the consumer.
+- [Done] Make the consumer throw on purpose and inspect the `_error` queue in RabbitMQ Management.
+- [Done] Make the consumer idempotent, so a redelivered message does not send a second notification.
 - [ ] Add the **transactional Outbox** (`MassTransit.EntityFrameworkCore`), so saving an order and publishing the event become atomic.
 - [ ] Add Quantity validation and return 503 when Product API is unavailable (still open from Phase 1).
 
