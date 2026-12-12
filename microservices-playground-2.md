@@ -46,11 +46,11 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 
 **Direction:** one distributed trace that covers `POST /orders` → HTTP call to Product API → publish → consume in the Worker.
 
-- [ ] Add `OpenTelemetry.Extensions.Hosting`, the ASP.NET Core and `HttpClient` instrumentation, and the OTLP exporter to all three services.
-- [ ] Register the `MassTransit` activity source and meter, so publish and consume appear in the trace.
-- [ ] Configure the endpoint with `OTEL_EXPORTER_OTLP_ENDPOINT` and a service name with `OTEL_SERVICE_NAME`.
-- [ ] Run a local backend. Easiest options: the `grafana/otel-lgtm` image (Grafana, Loki, Tempo, Prometheus in one container) or the standalone Aspire Dashboard.
-- [ ] Add one custom metric, for example `orders_created_total`.
+- [Done] Add `OpenTelemetry.Extensions.Hosting`, the ASP.NET Core and `HttpClient` instrumentation, and the OTLP exporter to all three services.
+- [Done] Register the `MassTransit` activity source and meter, so publish and consume appear in the trace.
+- [Done] Configure the endpoint with `OTEL_EXPORTER_OTLP_ENDPOINT` and a service name with `OTEL_SERVICE_NAME`.
+- [Done] Run a local backend. Easiest options: the `grafana/otel-lgtm` image (Grafana, Loki, Tempo, Prometheus in one container) or the standalone Aspire Dashboard.
+- [Done] Add one custom metric, for example `orders_created_total`.
 
 **Done when:** a single trace in the UI shows spans from all three services.
 
@@ -60,12 +60,12 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 
 **Direction:** search logs of all services and all replicas in one place.
 
-- [ ] Use structured logging everywhere (message templates, no string interpolation).
-- [ ] Pick one backend:
+- [Done] Use structured logging everywhere (message templates, no string interpolation).
+- [Loki] Pick one backend:
   - **Seq** (simplest for .NET), with Serilog or OTLP.
   - **Loki + Grafana** (fits naturally with topic 1).
   - **Elasticsearch + Kibana** (worth learning if you need it at work, but heavy for this project).
-- [ ] Include `TraceId` and `OrderId` in logs to jump between a log line and its trace.
+- [Done] Include `TraceId` and `OrderId` in logs to jump between a log line and its trace.
 
 **Done when:** you filter by one `OrderId` and see the whole story across services, even with 3 Worker replicas.
 
@@ -89,11 +89,11 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 
 **Direction:** a real database server that allows more than one API replica.
 
-- [ ] Add PostgreSQL to `compose.yaml` and `k8s/` (StatefulSet + PVC, or a Helm chart).
-- [ ] Keep one database per service (`products`, `orders`). Services never read each other's tables.
-- [ ] Switch to `Npgsql.EntityFrameworkCore.PostgreSQL` and regenerate the migrations.
+- [50%] Add PostgreSQL to `compose.yaml` and `k8s/` (StatefulSet + PVC, or a Helm chart).
+- [Done] Keep one database per service (`products`, `orders`). Services never read each other's tables.
+- [Done] Switch to `Npgsql.EntityFrameworkCore.PostgreSQL` and regenerate the migrations.
 - [ ] Move connection strings with passwords into a `Secret`.
-- [ ] Stop migrating on application startup once you run several replicas. Use a Kubernetes `Job` or a CI step.
+- [Done] Stop migrating on application startup once you run several replicas. Use a Kubernetes `Job` or a CI step.
 - [ ] Scale `order-api` to 2–3 replicas.
 
 **Done when:** orders created through different replicas are all visible from any of them.

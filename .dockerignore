@@ -26,3 +26,8 @@ README.md
 **/*.db
 **/*.db-shm
 **/*.db-wal
+k8s/
+**/*.md
+**/*.http
+otel-collector-config.yaml
+MicroservicesPlaywright.sln

@@ -8,9 +8,9 @@ WORKDIR /src
 COPY ["Notification.Worker/Notification.Worker.csproj", "Notification.Worker/"]
 COPY ["Shared/Shared.csproj", "Shared/"]
 RUN dotnet restore "Notification.Worker/Notification.Worker.csproj"
-COPY . .
+COPY ["Shared/", "Shared/"]
+COPY ["Notification.Worker/", "Notification.Worker/"]
 WORKDIR "/src/Notification.Worker"
-RUN dotnet build "./Notification.Worker.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release

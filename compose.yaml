@@ -27,6 +27,46 @@
       retries: 10
       start_period: 20s
 
+  postgres:
+    image: postgres:18
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  product.migrator:
+    image: product.migrator
+    build:
+      context: .
+      dockerfile: Product.API/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=products;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  order.migrator:
+    image: order.migrator
+    build:
+      context: .
+      dockerfile: Order.API/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=orders;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   product.api:
     image: product.api
     build:
@@ -35,18 +75,19 @@
     ports:
       - "5001:8080"
     environment:
-      ConnectionStrings__Default: Data Source=/data/products.db
+      ConnectionStrings__Default: Host=postgres;Database=products;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
       Chaos__Enabled: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
       OTEL_SERVICE_NAME: "product-service"
-    volumes:
-      - product-data:/data
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /health/live HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q 200"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 15s
+    depends_on:
+      product.migrator:
+        condition: service_completed_successfully
 
   order.api:
     image: order.api
@@ -56,7 +97,7 @@
     ports:
       - "5000:8080"
     environment:
-      ConnectionStrings__Default: Data Source=/data/orders.db
+      ConnectionStrings__Default: Host=postgres;Database=orders;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
       Chaos__Enabled: "true"
       ProductApi__Url: http://product.api:8080
       RabbitMq__Host: rabbitmq
@@ -64,8 +105,6 @@
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
       OTEL_SERVICE_NAME: "order-service"
-    volumes:
-      - order-data:/data
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q 200"]
       interval: 10s
@@ -77,6 +116,8 @@
         condition: service_healthy
       product.api:
         condition: service_healthy
+      order.migrator:
+        condition: service_completed_successfully
 
   notification.worker:
     image: notification.worker
@@ -97,7 +138,6 @@
         condition: service_healthy
 
 volumes:
-  product-data:
-  order-data:
+  postgres-data:
   rabbitmq-data:
   telemetry-data:

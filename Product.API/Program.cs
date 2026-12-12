@@ -12,7 +12,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenTelemetry()
     .WithTracing(tracing => tracing
-        .AddAspNetCoreInstrumentation()
+        .AddAspNetCoreInstrumentation(options => 
+            options.Filter = httpContext =>
+            {
+                var path = httpContext.Request.Path;
+                return !path.StartsWithSegments("/health");
+            })
         .AddHttpClientInstrumentation()
         .AddOtlpExporter())
     .WithMetrics(metrics => metrics
@@ -30,18 +35,13 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 builder.Services.AddChaos(builder.Configuration);
 builder.Services.AddDbContext<ProductDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("Default")
-                      ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")
+                      ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured."))
+        .UseSeeding((context, _) => ProductSeeder.Seed(context))
+        .UseAsyncSeeding((context, _, cancellationToken) => ProductSeeder.SeedAsync(context, cancellationToken)));
 builder.Services.AddCarter();
 
 var app = builder.Build();
-
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<ProductDbContext>();
-    await db.Database.MigrateAsync();
-    await ProductSeeder.SeedAsync(db);
-}
 
 if (app.Environment.IsDevelopment())
 {
@@ -50,8 +50,8 @@ if (app.Environment.IsDevelopment())
 }
 
 
-app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
-app.MapHealthChecks("/health/ready");
+app.MapHealthChecks("/health/live", new() { Predicate = _ => false }).DisableHttpMetrics();
+app.MapHealthChecks("/health/ready").DisableHttpMetrics();
 app.MapCarter();
 
 app.Run();
