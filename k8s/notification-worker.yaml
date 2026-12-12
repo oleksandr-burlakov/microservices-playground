@@ -40,3 +40,15 @@ spec:
                 secretKeyRef:
                   name: microservices-secret
                   key: password
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: postgres_username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: postgres_password
+            - name: ConnectionStrings__Default
+              value: Host=postgres;Database=notifications;Username=$(POSTGRES_USER);Password=$(POSTGRES_PASSWORD);GSS Encryption Mode=Disable

@@ -34,7 +34,7 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 - [ ] Replace `emptyDir` with `persistentVolumeClaim` in both Deployments.
 - [ ] Set `strategy: { type: Recreate }` so two Pods never write to the same SQLite file during a rollout.
 - [ ] If you get `permission denied`, add `securityContext: { fsGroup: 1654 }` to the Pod spec.
-- [ ] Optional: a PVC for RabbitMQ (`/var/lib/rabbitmq`). Also give RabbitMQ a stable node name, otherwise a new Pod will not find its old data.
+- [Done] Optional: a PVC for RabbitMQ (`/var/lib/rabbitmq`). Also give RabbitMQ a stable node name, otherwise a new Pod will not find its old data.
 
 **Done when:** you create an order, delete the `order-api` Pod, and `GET /orders` still returns it.
 
@@ -78,7 +78,7 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 - [Done] Add a retry policy (`UseMessageRetry`) to the consumer.
 - [Done] Make the consumer throw on purpose and inspect the `_error` queue in RabbitMQ Management.
 - [Done] Make the consumer idempotent, so a redelivered message does not send a second notification.
-- [ ] Add the **transactional Outbox** (`MassTransit.EntityFrameworkCore`), so saving an order and publishing the event become atomic.
+- [Done] Add the **transactional Outbox** (`MassTransit.EntityFrameworkCore`), so saving an order and publishing the event become atomic.
 - [ ] Add Quantity validation and return 503 when Product API is unavailable (still open from Phase 1).
 
 **Done when:** you stop RabbitMQ, create an order, start RabbitMQ again, and the Worker still receives the event.
@@ -89,10 +89,10 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 
 **Direction:** a real database server that allows more than one API replica.
 
-- [50%] Add PostgreSQL to `compose.yaml` and `k8s/` (StatefulSet + PVC, or a Helm chart).
+- [Done] Add PostgreSQL to `compose.yaml` and `k8s/` (StatefulSet + PVC, or a Helm chart).
 - [Done] Keep one database per service (`products`, `orders`). Services never read each other's tables.
 - [Done] Switch to `Npgsql.EntityFrameworkCore.PostgreSQL` and regenerate the migrations.
-- [ ] Move connection strings with passwords into a `Secret`.
+- [Done] Move connection strings with passwords into a `Secret`.
 - [Done] Stop migrating on application startup once you run several replicas. Use a Kubernetes `Job` or a CI step.
 - [ ] Scale `order-api` to 2–3 replicas.
 

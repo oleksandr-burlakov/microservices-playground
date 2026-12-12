@@ -27,8 +27,18 @@ spec:
                 configMapKeyRef:
                   name: microservices-config
                   key: Chaos__Enabled
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: postgres_username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: postgres_password
             - name: ConnectionStrings__Default
-              value: Data Source=/data/products.db
+              value: Host=postgres;Database=products;Username=$(POSTGRES_USER);Password=$(POSTGRES_PASSWORD);GSS Encryption Mode=Disable
           livenessProbe:
             httpGet: { path: /health/live, port: 8080 }
           readinessProbe:
@@ -36,13 +46,6 @@ spec:
           ports:
             - containerPort: 8080
               protocol: TCP
-          volumeMounts:
-            - mountPath: /data
-              name: data
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: products-data
       restartPolicy: Always
 
 ---
@@ -58,13 +61,3 @@ spec:
       port: 8080
       targetPort: 8080
   type: ClusterIP
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: products-data
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: 1Gi

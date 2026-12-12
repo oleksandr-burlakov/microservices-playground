@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: product-migrator
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: product-migrator
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: product-migrator
+          image: product-migrator:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: postgres_username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: microservices-secret
+                  key: postgres_password
+            - name: ConnectionStrings__Default
+              value: Host=postgres;Database=products;Username=$(POSTGRES_USER);Password=$(POSTGRES_PASSWORD);GSS Encryption Mode=Disable
