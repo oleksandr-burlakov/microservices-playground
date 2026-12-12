@@ -25,7 +25,7 @@ The section numbers below are topic numbers, not the execution order.
 
 **Direction:** less noise, enough context, no secrets.
 
-- [ ] Exclude health check requests from traces.
+- [Done] Exclude health check requests from traces.
 - [ ] Add resource attributes: service version, environment and instance ID.
 - [ ] Add database spans for EF Core (check the release status of the package you choose).
 - [ ] Add .NET runtime metrics (GC, memory, thread pool).

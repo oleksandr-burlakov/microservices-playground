@@ -65,6 +65,15 @@ public class OrderModule : ICarterModule
             TotalPrice = product.Price.Multiply(request.Quantity)
         };
         db.Orders.Add(order);
+
+        await publishEndpoint.Publish(new OrderCreatedEvent
+        {
+            OrderId = order.Id,
+            Quantity = order.Quantity,
+            TotalPrice = order.TotalPrice,
+            ProductName = product.Name,
+            CreatedAt = DateTime.UtcNow
+        }, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         using (logger.BeginScope(new Dictionary<string, object>()
@@ -75,16 +84,7 @@ public class OrderModule : ICarterModule
             logger.LogInformation("Order {OrderId} created", order.Id);
             metricService.RecordCreatedOrder(product.Name);
 
-            // Saving the order and publishing the event are not atomic (documented limitation, no Outbox).
-            await publishEndpoint.Publish(new OrderCreatedEvent
-            {
-                OrderId = order.Id,
-                Quantity = order.Quantity,
-                TotalPrice = order.TotalPrice,
-                ProductName = product.Name,
-                CreatedAt = DateTime.UtcNow
-            }, cancellationToken);
-            logger.LogInformation("OrderCreatedEvent published");
+            logger.LogInformation("OrderCreatedEvent added to outbox");
 
             return TypedResults.Created($"/orders/{order.Id}", order);
         }

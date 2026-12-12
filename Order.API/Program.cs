@@ -70,6 +70,12 @@ productClient.AddChaosHandler();
 builder.Services.AddCarter();
 builder.Services.AddMassTransit(x =>
 {
+    x.AddEntityFrameworkOutbox<OrderDbContext>(o =>
+    {
+        o.UsePostgres();
+        o.UseBusOutbox();
+    });
+
     x.UsingRabbitMq((context, cfg) =>
     {
         var rabbit = context.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
