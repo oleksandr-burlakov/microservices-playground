@@ -6,8 +6,6 @@ metadata:
     app: product-api
 spec:
   replicas: 1
-  strategy:
-    type: Recreate
   selector:
     matchLabels:
       app: product-api

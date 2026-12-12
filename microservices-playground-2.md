@@ -15,7 +15,6 @@ Phase 2 deliberately lifts some "first version" limitations (Outbox, Saga, Helm,
 
 | Stage | Topics | Why this order |
 |---|---|---|
-| 0 | Persistent volumes | Small change, immediately visible result |
 | A | 1. Telemetry, 2. Logs | You need to see what happens before making it more complex |
 | B | 4. PostgreSQL, 3. Messaging reliability | The Outbox lives in the database, so settle the database first |
 | C | 7. Tests, 6. CI/CD | A safety net first, then automated delivery |
@@ -23,22 +22,6 @@ Phase 2 deliberately lifts some "first version" limitations (Outbox, Saga, Helm,
 | E | 5. New services and Saga | The biggest step, builds on everything above |
 
 The section numbers below are topic numbers, not the execution order.
-
----
-
-## 0. Prerequisite: persistent volumes
-
-Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
-
-- [ ] Create a `PersistentVolumeClaim` for each API (`products-data`, `orders-data`). `kind` already has the `standard` StorageClass.
-- [ ] Replace `emptyDir` with `persistentVolumeClaim` in both Deployments.
-- [ ] Set `strategy: { type: Recreate }` so two Pods never write to the same SQLite file during a rollout.
-- [ ] If you get `permission denied`, add `securityContext: { fsGroup: 1654 }` to the Pod spec.
-- [Done] Optional: a PVC for RabbitMQ (`/var/lib/rabbitmq`). Also give RabbitMQ a stable node name, otherwise a new Pod will not find its old data.
-
-**Done when:** you create an order, delete the `order-api` Pod, and `GET /orders` still returns it.
-
-> `kind delete cluster` still removes everything, because the volume lives inside the node container.
 
 ---
 
@@ -79,7 +62,7 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 - [Done] Make the consumer throw on purpose and inspect the `_error` queue in RabbitMQ Management.
 - [Done] Make the consumer idempotent, so a redelivered message does not send a second notification.
 - [Done] Add the **transactional Outbox** (`MassTransit.EntityFrameworkCore`), so saving an order and publishing the event become atomic.
-- [ ] Add Quantity validation and return 503 when Product API is unavailable (still open from Phase 1).
+- [Done] Add Quantity validation and return 503 when Product API is unavailable (still open from Phase 1).
 
 **Done when:** you stop RabbitMQ, create an order, start RabbitMQ again, and the Worker still receives the event.
 
@@ -94,7 +77,7 @@ Today SQLite lives in an `emptyDir`, so data disappears when a Pod is deleted.
 - [Done] Switch to `Npgsql.EntityFrameworkCore.PostgreSQL` and regenerate the migrations.
 - [Done] Move connection strings with passwords into a `Secret`.
 - [Done] Stop migrating on application startup once you run several replicas. Use a Kubernetes `Job` or a CI step.
-- [ ] Scale `order-api` to 2–3 replicas.
+- [Done] Scale `order-api` to 2–3 replicas.
 
 **Done when:** orders created through different replicas are all visible from any of them.
 

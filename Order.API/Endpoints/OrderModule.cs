@@ -1,9 +1,10 @@
 using Carter;
+using FluentValidation;
 using Shared.Contracts.Events;
 using MassTransit;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
-using Order.API.Communication;
+using Order.API.Communication.Product;
 using Order.API.Data;
 using Order.API.Models;
 using Order.API.Services;
@@ -42,8 +43,9 @@ public class OrderModule : ICarterModule
         return order is null ? TypedResults.NotFound() : TypedResults.Ok(order);
     }
 
-    private static async Task<Results<Created<OrderEntity>, BadRequest<string>>> Create(
+    private static async Task<Results<Created<OrderEntity>, BadRequest<string>, ValidationProblem, ProblemHttpResult>> Create(
         CreateOrderRequest request,
+        IValidator<CreateOrderRequest> validator,
         ProductClient productClient,
         IMetricService metricService,
         ILogger<OrderModule> logger,
@@ -51,13 +53,26 @@ public class OrderModule : ICarterModule
         IPublishEndpoint publishEndpoint,
         CancellationToken cancellationToken)
     {
-        var product = await productClient.GetProduct(request.ProductId, cancellationToken);
-        if (product is null)
+        var validation = await validator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return TypedResults.ValidationProblem(validation.ToDictionary());
+        }
+
+        var result = await productClient.GetProduct(request.ProductId, cancellationToken);
+        if (result is ProductResult.Unavailable)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Product service is unavailable");
+        }
+
+        if (result is not ProductResult.Found(var product))
         {
             logger.LogWarning("Product {ProductId} not found", request.ProductId);
             return TypedResults.BadRequest("Product not found");
         }
-        
+
         var order = new OrderEntity
         {
             ProductId = request.ProductId,

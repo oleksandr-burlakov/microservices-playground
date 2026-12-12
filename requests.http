@@ -1,5 +1,5 @@
-### Docker Compose: Product API (host port 5001), Order API (host port 5000)
-@product = http://localhost:5001
+### Docker Compose: Product API (host port 5003), Order API (host ports 5000-5002)
+@product = http://localhost:5003
 @order = http://localhost:5000
 
 ### List products
@@ -18,6 +18,15 @@ Content-Type: application/json
 {
   "productId": "22222222-2222-2222-2222-222222222222",
   "quantity": 3
+}
+
+### Invalid quantity -> 400
+POST {{order}}/orders
+Content-Type: application/json
+
+{
+  "productId": "11111111-1111-1111-1111-111111111111",
+  "quantity": 0
 }
 
 ### List orders

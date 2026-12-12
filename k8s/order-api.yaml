@@ -5,9 +5,7 @@ metadata:
   labels:
     app: order-api
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+  replicas: 3
   selector:
     matchLabels:
       app: order-api

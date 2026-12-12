@@ -1,4 +1,5 @@
 using Carter;
+using FluentValidation;
 using MassTransit;
 using MassTransit.Logging;
 using MassTransit.Monitoring;
@@ -9,12 +10,14 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
-using Order.API.Communication;
+using Order.API.Communication.Product;
 using Order.API.Constants;
 using Order.API.Data;
 using Order.API.Endpoints;
+using Order.API.Models;
 using Order.API.Options;
 using Order.API.Services;
+using Order.API.Validators;
 using Shared.Chaos;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -69,6 +72,7 @@ productClient.AddStandardResilienceHandler();
 productClient.AddChaosHandler();
 
 builder.Services.AddCarter();
+builder.Services.AddScoped<IValidator<CreateOrderRequest>, CreateOrderRequestValidator>();
 builder.Services.AddMassTransit(x =>
 {
     x.ConfigureHealthCheckOptions(cfg => cfg.MinimalFailureStatus = HealthStatus.Degraded);
