@@ -3,6 +3,7 @@ using MassTransit;
 using MassTransit.Logging;
 using MassTransit.Monitoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -42,7 +43,7 @@ builder.Services.AddOpenTelemetry()
 
 builder.Services.AddSingleton<IMetricService, MetricService>();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks().AddDbContextCheck<OrderDbContext>();
 
 builder.Services.AddOptions<ProductApiOptions>()
     .BindConfiguration(ProductApiOptions.SectionName)
@@ -70,6 +71,7 @@ productClient.AddChaosHandler();
 builder.Services.AddCarter();
 builder.Services.AddMassTransit(x =>
 {
+    x.ConfigureHealthCheckOptions(cfg => cfg.MinimalFailureStatus = HealthStatus.Degraded);
     x.AddEntityFrameworkOutbox<OrderDbContext>(o =>
     {
         o.UsePostgres();

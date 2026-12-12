@@ -32,7 +32,8 @@ builder.Services.AddOpenTelemetry()
         });
 
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<ProductDbContext>();
 builder.Services.AddChaos(builder.Configuration);
 builder.Services.AddDbContext<ProductDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")
