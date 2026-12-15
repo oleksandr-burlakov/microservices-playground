@@ -1,0 +1,63 @@
+using System.Collections.Concurrent;
+using MassTransit;
+using Shared.Contracts.Events;
+
+namespace Order.API.IntegrationTests.TestDoubles;
+
+/// <summary>
+/// A second, independent MassTransit bus connected to the same RabbitMQ.
+/// It plays the role of a downstream service and records every <see cref="OrderCreatedEvent"/> that really arrives.
+/// </summary>
+public sealed class OrderEventListener : IAsyncDisposable
+{
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<OrderCreatedEvent>> _byOrderId = new();
+    private readonly ConcurrentBag<OrderCreatedEvent> _all = [];
+    private readonly IBusControl _bus;
+
+    public OrderEventListener(string host, ushort port, string username, string password)
+    {
+        _bus = Bus.Factory.CreateUsingRabbitMq(cfg =>
+        {
+            cfg.Host(host, port, "/", h =>
+            {
+                h.Username(username);
+                h.Password(password);
+            });
+
+            cfg.ReceiveEndpoint($"test-listener-{Guid.NewGuid():N}", endpoint =>
+            {
+                endpoint.AutoDelete = true;
+                endpoint.Handler<OrderCreatedEvent>(context =>
+                {
+                    _all.Add(context.Message);
+                    Slot(context.Message.OrderId).TrySetResult(context.Message);
+                    return Task.CompletedTask;
+                });
+            });
+        });
+    }
+
+    public Task StartAsync() => _bus.StartAsync();
+
+    public async Task<OrderCreatedEvent> WaitForAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+        try
+        {
+            return await Slot(orderId).Task.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"OrderCreatedEvent for order {orderId} did not arrive from RabbitMQ in 30 s.");
+        }
+    }
+
+    public bool HasReceived(Func<OrderCreatedEvent, bool> predicate) => _all.Any(predicate);
+
+    private TaskCompletionSource<OrderCreatedEvent> Slot(Guid orderId) =>
+        _byOrderId.GetOrAdd(orderId, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    public async ValueTask DisposeAsync() => await _bus.StopAsync();
+}
