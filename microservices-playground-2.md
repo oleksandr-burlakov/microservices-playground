@@ -90,8 +90,8 @@ The section numbers below are topic numbers, not the execution order.
 
 - [Done] Unit tests for domain logic (`Money`, price calculation) and endpoint handlers.
 - [Done] Integration tests with `WebApplicationFactory` and **Testcontainers** (RabbitMQ, PostgreSQL).
-- [ ] Consumer tests with the MassTransit test harness.
-- [ ] End-to-end API tests with **Playwright** (`APIRequestContext`) against `docker compose up`.
+- [Wait for saga because currently covered by manual testcontainers] Consumer tests with the MassTransit test harness.
+- [Done] End-to-end API tests with **Playwright** (`APIRequestContext`) against `docker compose up`.
 - [ ] Contract test (for example **Pact**) for the HTTP call between Order API and Product API.
 
 **Done when:** one command runs all tests, and a deliberately broken endpoint makes them fail.

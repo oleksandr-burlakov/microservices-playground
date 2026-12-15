@@ -1,0 +1,23 @@
+# Override for the end-to-end tests. Same stack as compose.yaml, but with chaos turned off,
+# so the tests are deterministic.
+#
+# The host ports are fixed (5000-5003, 5432, 5672, ...), so stop the normal dev stack first.
+#
+#   docker compose -p microservices-e2e -f compose.yaml -f compose.e2e.yaml up -d --build --wait
+#   E2E=true dotnet test --project tests/E2E.Tests
+#   docker compose -p microservices-e2e -f compose.yaml -f compose.e2e.yaml down -v
+#
+# The own project name (-p) gives the run its own network and fresh volumes, so the database is
+# seeded from scratch every time and your dev data is never touched.
+services:
+  product.api:
+    environment:
+      Chaos__Enabled: "false"
+
+  order.api:
+    environment:
+      Chaos__Enabled: "false"
+
+  notification.worker:
+    environment:
+      Chaos__Enabled: "false"
