@@ -6,6 +6,7 @@ using Payment.Worker.Data;
 using Payment.Worker.Configuration.Options;
 using Payment.Worker.Services;
 using Shared.Chaos;
+using Shared.Contracts.Commands;
 
 namespace Payment.Worker;
 
@@ -45,7 +46,8 @@ public static class ServiceCollectionExtensions
                 });
             });
 
-            x.AddConsumer<ProcessPaymentConsumer>((context, consumer) => consumer.UseChaos(context));
+            x.AddConsumer<ProcessPaymentConsumer>((context, consumer) => consumer.UseChaos(context))
+                .Endpoint(e => e.Name = QueueNames.ChargePayment);
 
             x.UsingRabbitMq((context, cfg) =>
             {

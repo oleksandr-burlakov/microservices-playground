@@ -5,6 +5,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Shared.Chaos;
+using Shared.Contracts.Commands;
 
 namespace Inventory.Worker;
 
@@ -39,7 +40,8 @@ public static class ServiceCollectionExtensions
                 });
             });
 
-            x.AddConsumer<ReserveStockConsumer>((context, consumer) => consumer.UseChaos(context));
+            x.AddConsumer<ReserveStockConsumer>((context, consumer) => consumer.UseChaos(context))
+                .Endpoint(e => e.Name = QueueNames.ReserveInventory);
             x.AddConsumer<ReleaseStockConsumer>((context, consumer) => consumer.UseChaos(context));
 
             x.UsingRabbitMq((context, cfg) =>

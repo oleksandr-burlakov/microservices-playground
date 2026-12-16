@@ -1,5 +1,6 @@
 using Payment.Worker.Data;
 using Payment.Worker.IntegrationTests.Infrastructure;
+using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
 using Shared.Contracts.SharedModels;
 
@@ -10,34 +11,32 @@ public class ProcessPaymentConsumerTests(PaymentFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static StockReservedEvent NewReservation(decimal amount) => new()
+    private static ChargePayment NewCharge(decimal amount) => new()
     {
         OrderId = Guid.NewGuid(),
-        ProductId = Guid.NewGuid(),
-        Quantity = 1,
-        TotalPrice = new Money(amount, CurrencyCode.EUR)
+        Amount = new Money(amount, CurrencyCode.EUR)
     };
 
     [Fact]
-    public async Task StockReserved_WithinTheLimit_CompletesThePayment()
+    public async Task ChargePayment_WithinTheLimit_CompletesThePayment()
     {
-        var message = NewReservation(50m);
+        var message = NewCharge(50m);
 
-        await fixture.Bus.PublishAsync(message);
+        await fixture.Bus.SendAsync(QueueNames.ChargePayment, message);
         var completed = await fixture.Bus.WaitForAsync<PaymentCompletedEvent>(e => e.OrderId == message.OrderId, Ct);
 
-        Assert.Equal(message.TotalPrice, completed.Amount);
+        Assert.Equal(message.Amount, completed.Amount);
         var payment = await fixture.GetPaymentAsync(message.OrderId, Ct);
         Assert.Equal(PaymentStatus.Completed, payment!.Status);
-        Assert.Equal(message.TotalPrice, payment.Amount);
+        Assert.Equal(message.Amount, payment.Amount);
     }
 
     [Fact]
-    public async Task StockReserved_OverTheLimit_FailsThePayment()
+    public async Task ChargePayment_OverTheLimit_FailsThePayment()
     {
-        var message = NewReservation(150m);
+        var message = NewCharge(150m);
 
-        await fixture.Bus.PublishAsync(message);
+        await fixture.Bus.SendAsync(QueueNames.ChargePayment, message);
         var failed = await fixture.Bus.WaitForAsync<PaymentFailedEvent>(e => e.OrderId == message.OrderId, Ct);
 
         Assert.Equal("Amount over the limit", failed.Reason);
@@ -47,14 +46,14 @@ public class ProcessPaymentConsumerTests(PaymentFixture fixture)
     }
 
     [Fact]
-    public async Task StockReservedTwiceForTheSameOrder_ChargesOnce()
+    public async Task ChargePaymentTwiceForTheSameOrder_ChargesOnce()
     {
-        var message = NewReservation(20m);
+        var message = NewCharge(20m);
 
         // Two separate messages (different MessageId), so the inbox does not catch the second one; the consumer must.
-        await fixture.Bus.PublishAsync(message);
+        await fixture.Bus.SendAsync(QueueNames.ChargePayment, message);
         await fixture.Bus.WaitForAsync<PaymentCompletedEvent>(e => e.OrderId == message.OrderId, Ct);
-        await fixture.Bus.PublishAsync(message);
+        await fixture.Bus.SendAsync(QueueNames.ChargePayment, message);
         await Task.Delay(TimeSpan.FromSeconds(3), Ct);
 
         Assert.Equal(1, await fixture.PaymentCountAsync(message.OrderId, Ct));

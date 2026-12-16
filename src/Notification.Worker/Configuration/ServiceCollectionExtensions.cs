@@ -5,6 +5,7 @@ using Notification.Worker.Consumers;
 using Notification.Worker.Data;
 using Notification.Worker.Configuration.Options;
 using Shared.Chaos;
+using Shared.Contracts.Commands;
 
 namespace Notification.Worker;
 
@@ -37,7 +38,8 @@ public static class ServiceCollectionExtensions
                 });
             });
 
-            x.AddConsumer<OrderConfirmedConsumer>((context, consumer) => consumer.UseChaos(context));
+            x.AddConsumer<OrderConfirmedConsumer>((context, consumer) => consumer.UseChaos(context))
+                .Endpoint(e => e.Name = QueueNames.NotifyCustomerAboutConfirmation);
 
             x.UsingRabbitMq((context, cfg) =>
             {

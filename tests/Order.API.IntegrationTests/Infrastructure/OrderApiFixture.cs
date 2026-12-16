@@ -49,6 +49,40 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         await scope.ServiceProvider.GetRequiredService<OrderDbContext>().Database.MigrateAsync();
     }
 
+    public async Task<string?> GetSagaStateAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+        return await db.OrderSagas.AsNoTracking()
+            .Where(s => s.CorrelationId == orderId)
+            .Select(s => s.CurrentState)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>Waits until the saga has handled <c>OrderCreatedEvent</c>, so it is ready for the workers' replies.</summary>
+    public async Task WaitForSagaAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+        try
+        {
+            while (true)
+            {
+                using var scope = Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+                if (await db.OrderSagas.AnyAsync(s => s.CorrelationId == orderId, timeout.Token))
+                    return;
+
+                await Task.Delay(TimeSpan.FromMilliseconds(200), timeout.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No saga was created for order {orderId} in 30 s.");
+        }
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Default", _postgres.GetConnectionString());

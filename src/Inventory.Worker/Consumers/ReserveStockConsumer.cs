@@ -1,13 +1,14 @@
 using Inventory.Worker.Data;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
 
 namespace Inventory.Worker.Consumers;
 
-public class ReserveStockConsumer(InventoryDbContext db, ILogger<ReserveStockConsumer> logger) : IConsumer<OrderCreatedEvent>
+public class ReserveStockConsumer(InventoryDbContext db, ILogger<ReserveStockConsumer> logger) : IConsumer<ReserveInventory>
 {
-    public async Task Consume(ConsumeContext<OrderCreatedEvent> context)
+    public async Task Consume(ConsumeContext<ReserveInventory> context)
     {
         var message = context.Message;
         var cancellationToken = context.CancellationToken;
@@ -49,8 +50,7 @@ public class ReserveStockConsumer(InventoryDbContext db, ILogger<ReserveStockCon
             {
                 OrderId = message.OrderId,
                 ProductId = message.ProductId,
-                Quantity = message.Quantity,
-                TotalPrice = message.TotalPrice
+                Quantity = message.Quantity
             }, cancellationToken);
 
             logger.LogInformation("Stock reserved for order {OrderId}", message.OrderId);

@@ -1,7 +1,7 @@
 using Inventory.Worker.Data;
 using Inventory.Worker.IntegrationTests.Infrastructure;
+using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
-using Shared.Contracts.SharedModels;
 
 namespace Inventory.Worker.IntegrationTests.Consumers;
 
@@ -13,37 +13,33 @@ public class StockConsumerTests(InventoryFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static OrderCreatedEvent NewOrder(Guid productId, int quantity) => new()
+    private static ReserveInventory NewOrder(Guid productId, int quantity) => new()
     {
         OrderId = Guid.NewGuid(),
         ProductId = productId,
-        ProductName = "Test product",
-        Quantity = quantity,
-        TotalPrice = new Money(quantity * 1m, CurrencyCode.EUR),
-        CreatedAt = DateTime.UtcNow
+        Quantity = quantity
     };
 
     [Fact]
-    public async Task OrderCreated_WithEnoughStock_ReservesItAndPublishesStockReserved()
+    public async Task ReserveInventory_WithEnoughStock_ReservesItAndPublishesStockReserved()
     {
         var order = NewOrder(InventorySeeder.ChipsId, quantity: 3);
 
-        await fixture.Bus.PublishAsync(order);
+        await fixture.Bus.SendAsync(QueueNames.ReserveInventory, order);
         var reserved = await fixture.Bus.WaitForAsync<StockReservedEvent>(e => e.OrderId == order.OrderId, Ct);
 
         Assert.Equal(order.ProductId, reserved.ProductId);
         Assert.Equal(3, reserved.Quantity);
-        Assert.Equal(order.TotalPrice, reserved.TotalPrice);
         Assert.Equal((97, 3), await fixture.GetStockAsync(InventorySeeder.ChipsId, Ct));
         Assert.Equal(ReservationStatus.Reserved, (await fixture.GetReservationAsync(order.OrderId, Ct))!.Status);
     }
 
     [Fact]
-    public async Task OrderCreated_ForProductWithoutStock_PublishesStockReservationFailed()
+    public async Task ReserveInventory_ForProductWithoutStock_PublishesStockReservationFailed()
     {
         var order = NewOrder(InventorySeeder.FlourId, quantity: 1);
 
-        await fixture.Bus.PublishAsync(order);
+        await fixture.Bus.SendAsync(QueueNames.ReserveInventory, order);
         var failed = await fixture.Bus.WaitForAsync<StockReservationFailedEvent>(e => e.OrderId == order.OrderId, Ct);
 
         Assert.Equal("Out of stock", failed.Reason);
@@ -52,11 +48,11 @@ public class StockConsumerTests(InventoryFixture fixture)
     }
 
     [Fact]
-    public async Task OrderCreated_WithMoreThanAvailable_FailsAndLeavesStockUntouched()
+    public async Task ReserveInventory_WithMoreThanAvailable_FailsAndLeavesStockUntouched()
     {
         var order = NewOrder(InventorySeeder.SunflowerOilId, quantity: 11);
 
-        await fixture.Bus.PublishAsync(order);
+        await fixture.Bus.SendAsync(QueueNames.ReserveInventory, order);
         await fixture.Bus.WaitForAsync<StockReservationFailedEvent>(e => e.OrderId == order.OrderId, Ct);
 
         Assert.Equal((10, 0), await fixture.GetStockAsync(InventorySeeder.SunflowerOilId, Ct));
@@ -66,7 +62,7 @@ public class StockConsumerTests(InventoryFixture fixture)
     public async Task PaymentFailed_ReleasesTheReservedStock_AndASecondReleaseChangesNothing()
     {
         var order = NewOrder(InventorySeeder.CocaColaId, quantity: 5);
-        await fixture.Bus.PublishAsync(order);
+        await fixture.Bus.SendAsync(QueueNames.ReserveInventory, order);
         await fixture.Bus.WaitForAsync<StockReservedEvent>(e => e.OrderId == order.OrderId, Ct);
         Assert.Equal((995, 5), await fixture.GetStockAsync(InventorySeeder.CocaColaId, Ct));
 

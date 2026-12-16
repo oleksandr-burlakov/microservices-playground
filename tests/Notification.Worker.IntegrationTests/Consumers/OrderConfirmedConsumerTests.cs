@@ -1,5 +1,5 @@
 using Notification.Worker.IntegrationTests.Infrastructure;
-using Shared.Contracts.Events;
+using Shared.Contracts.Commands;
 using Shared.Contracts.SharedModels;
 
 namespace Notification.Worker.IntegrationTests.Consumers;
@@ -8,19 +8,19 @@ public class OrderConfirmedConsumerTests(WorkerFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static PaymentCompletedEvent NewEvent() => new()
+    private static NotifyCustomerAboutConfirmation NewCommand() => new()
     {
         OrderId = Guid.NewGuid(),
         Amount = new Money(2.20m, CurrencyCode.EUR)
     };
 
     [Fact]
-    public async Task PaymentCompletedEvent_IsConsumedAndRecordedInInbox()
+    public async Task NotifyCustomerAboutConfirmation_IsConsumedAndRecordedInInbox()
     {
-        var message = NewEvent();
+        var message = NewCommand();
         var messageId = Guid.NewGuid();
 
-        await fixture.PublishAsync(message, messageId);
+        await fixture.SendAsync(message, messageId);
         await fixture.WaitUntilConsumedAsync(messageId, Ct);
 
         Assert.Equal(1, fixture.Logs.Count($"Notification sent for order {message.OrderId}"));
@@ -30,11 +30,11 @@ public class OrderConfirmedConsumerTests(WorkerFixture fixture)
     [Fact]
     public async Task SameMessageDeliveredTwice_IsHandledOnce()
     {
-        var message = NewEvent();
+        var message = NewCommand();
         var messageId = Guid.NewGuid();
 
-        await fixture.PublishAsync(message, messageId);
-        await fixture.PublishAsync(message, messageId);
+        await fixture.SendAsync(message, messageId);
+        await fixture.SendAsync(message, messageId);
         await fixture.WaitUntilConsumedAsync(messageId, Ct);
 
         // Give the duplicate time to be picked up and (correctly) skipped by the inbox before counting.

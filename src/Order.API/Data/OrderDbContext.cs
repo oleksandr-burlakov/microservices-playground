@@ -1,17 +1,35 @@
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Order.API.Sagas;
 
 namespace Order.API.Data;
 
 public class OrderDbContext(DbContextOptions<OrderDbContext> options) : DbContext(options)
 {
     public DbSet<Models.Order> Orders => Set<Models.Order>();
+    public DbSet<OrderState> OrderSagas => Set<OrderState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.AddInboxStateEntity();
         modelBuilder.AddOutboxMessageEntity();
         modelBuilder.AddOutboxStateEntity();
+
+        modelBuilder.Entity<OrderState>(entity =>
+        {
+            entity.ToTable("OrderSagas");
+            entity.HasKey(s => s.CorrelationId);
+            entity.Property(s => s.CorrelationId).ValueGeneratedNever();
+            entity.Property(s => s.CurrentState).HasMaxLength(64);
+            // Two messages for the same saga can be handled by different replicas at once; the loser retries.
+            entity.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+
+            entity.ComplexProperty(s => s.TotalPrice, price =>
+            {
+                price.Property(m => m.Amount).HasColumnName("TotalPriceAmount");
+                price.Property(m => m.CurrencyCode).HasColumnName("TotalPriceCurrency").HasConversion<string>().HasMaxLength(3);
+            });
+        });
 
         modelBuilder.Entity<Models.Order>(entity =>
         {

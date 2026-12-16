@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Notification.Worker.Data;
 using Notification.Worker.IntegrationTests.TestDoubles;
-using Shared.Contracts.Events;
+using Shared.Contracts.Commands;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 
@@ -17,7 +17,7 @@ namespace Notification.Worker.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// Real PostgreSQL and RabbitMQ containers, the worker's real registrations (<c>AddNotificationWorker</c>)
-/// running in a generic host, and a separate bus that plays Order.API by publishing events.
+/// running in a generic host, and a separate bus that plays Order.API by sending commands.
 /// </summary>
 public sealed class WorkerFixture : IAsyncLifetime
 {
@@ -72,8 +72,11 @@ public sealed class WorkerFixture : IAsyncLifetime
         await _publisher.StartAsync();
     }
 
-    public Task PublishAsync(PaymentCompletedEvent message, Guid messageId) =>
-        _publisher!.Publish(message, context => context.MessageId = messageId);
+    public async Task SendAsync(NotifyCustomerAboutConfirmation command, Guid messageId)
+    {
+        var endpoint = await _publisher!.GetSendEndpoint(new Uri($"queue:{QueueNames.NotifyCustomerAboutConfirmation}"));
+        await endpoint.Send(command, context => context.MessageId = messageId);
+    }
 
     /// <summary>Waits until the worker's inbox has marked the message as consumed.</summary>
     public async Task WaitUntilConsumedAsync(Guid messageId, CancellationToken cancellationToken)

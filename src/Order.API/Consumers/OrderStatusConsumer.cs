@@ -6,24 +6,16 @@ using Shared.Contracts.Events;
 namespace Order.API.Consumers;
 
 /// <summary>
-/// Moves the order along as the outcome events of the other services arrive.
-/// Transition rules live on the order, so late or duplicate events are ignored.
+/// Cancels the order when another service reports a failure. The happy path belongs to the saga;
+/// the failure paths move there in slice 2 (see saga.md). Transition rules live on the order, so late or duplicate events are ignored.
 /// </summary>
 public class OrderStatusConsumer(OrderDbContext db, ILogger<OrderStatusConsumer> logger) :
-    IConsumer<StockReservedEvent>,
     IConsumer<StockReservationFailedEvent>,
-    IConsumer<PaymentCompletedEvent>,
     IConsumer<PaymentFailedEvent>
 {
-    public Task Consume(ConsumeContext<StockReservedEvent> context) =>
-        Apply(context.Message.OrderId, "stock reserved", o => o.MarkReserved(), context.CancellationToken);
-
     public Task Consume(ConsumeContext<StockReservationFailedEvent> context) =>
         Apply(context.Message.OrderId, "stock reservation failed",
             o => o.Cancel($"Stock: {context.Message.Reason}"), context.CancellationToken);
-
-    public Task Consume(ConsumeContext<PaymentCompletedEvent> context) =>
-        Apply(context.Message.OrderId, "payment completed", o => o.MarkPaid(), context.CancellationToken);
 
     public Task Consume(ConsumeContext<PaymentFailedEvent> context) =>
         Apply(context.Message.OrderId, "payment failed",

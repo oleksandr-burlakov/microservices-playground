@@ -1,18 +1,22 @@
 using System.Collections.Concurrent;
 using MassTransit;
+using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
 
 namespace Order.API.IntegrationTests.TestDoubles;
 
 /// <summary>
 /// A second, independent MassTransit bus connected to the same RabbitMQ.
-/// It plays the role of a downstream service and records every <see cref="OrderCreatedEvent"/> that really arrives.
+/// It plays the role of the workers: it records every <see cref="OrderCreatedEvent"/> that really arrives,
+/// and every command the saga sends to the workers' queues.
 /// </summary>
 public sealed class OrderEventListener : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<OrderCreatedEvent>> _byOrderId = new();
     private readonly ConcurrentBag<OrderCreatedEvent> _all = [];
     private readonly IBusControl _bus;
+
+    public CommandLog Commands { get; } = new();
 
     public OrderEventListener(string host, ushort port, string username, string password)
     {
@@ -34,7 +38,20 @@ public sealed class OrderEventListener : IAsyncDisposable
                     return Task.CompletedTask;
                 });
             });
+
+            cfg.ReceiveEndpoint(QueueNames.ReserveInventory, endpoint =>
+                endpoint.Handler<ReserveInventory>(context => Record(context.Message)));
+            cfg.ReceiveEndpoint(QueueNames.ChargePayment, endpoint =>
+                endpoint.Handler<ChargePayment>(context => Record(context.Message)));
+            cfg.ReceiveEndpoint(QueueNames.NotifyCustomerAboutConfirmation, endpoint =>
+                endpoint.Handler<NotifyCustomerAboutConfirmation>(context => Record(context.Message)));
         });
+    }
+
+    private Task Record(object command)
+    {
+        Commands.Add(command);
+        return Task.CompletedTask;
     }
 
     public Task StartAsync() => _bus.StartAsync();

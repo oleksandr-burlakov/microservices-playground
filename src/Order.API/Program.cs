@@ -17,6 +17,7 @@ using Order.API.Data;
 using Order.API.Endpoints;
 using Order.API.Models;
 using Order.API.Configuration.Options;
+using Order.API.Sagas;
 using Order.API.Services;
 using Order.API.Validators;
 using Shared.Chaos;
@@ -88,6 +89,13 @@ builder.Services.AddMassTransit(x =>
         endpoint.UseEntityFrameworkOutbox<OrderDbContext>(context);
     });
     x.AddConsumer<OrderStatusConsumer>((context, consumer) => consumer.UseChaos(context));
+    x.AddSagaStateMachine<OrderStateMachine, OrderState>()
+        .EntityFrameworkRepository(r =>
+        {
+            r.ConcurrencyMode = ConcurrencyMode.Optimistic;
+            r.ExistingDbContext<OrderDbContext>();
+            r.UsePostgres();
+        });
 
     x.UsingRabbitMq((context, cfg) =>
     {

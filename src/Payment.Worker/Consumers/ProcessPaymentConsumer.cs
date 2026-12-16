@@ -2,6 +2,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Payment.Worker.Data;
 using Payment.Worker.Services;
+using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
 
 namespace Payment.Worker.Consumers;
@@ -9,9 +10,9 @@ namespace Payment.Worker.Consumers;
 public class ProcessPaymentConsumer(
     PaymentDbContext db,
     IPaymentGateway gateway,
-    ILogger<ProcessPaymentConsumer> logger) : IConsumer<StockReservedEvent>
+    ILogger<ProcessPaymentConsumer> logger) : IConsumer<ChargePayment>
 {
-    public async Task Consume(ConsumeContext<StockReservedEvent> context)
+    public async Task Consume(ConsumeContext<ChargePayment> context)
     {
         var message = context.Message;
         var cancellationToken = context.CancellationToken;
@@ -24,19 +25,19 @@ public class ProcessPaymentConsumer(
                 return;
             }
 
-            var outcome = await gateway.ChargeAsync(message.TotalPrice, cancellationToken);
+            var outcome = await gateway.ChargeAsync(message.Amount, cancellationToken);
 
             db.Payments.Add(new PaymentRecord
             {
                 OrderId = message.OrderId,
-                Amount = message.TotalPrice,
+                Amount = message.Amount,
                 Status = outcome.Succeeded ? PaymentStatus.Completed : PaymentStatus.Failed,
                 Reason = outcome.Reason
             });
 
             if (outcome.Succeeded)
             {
-                await context.Publish(new PaymentCompletedEvent { OrderId = message.OrderId, Amount = message.TotalPrice }, cancellationToken);
+                await context.Publish(new PaymentCompletedEvent { OrderId = message.OrderId, Amount = message.Amount }, cancellationToken);
                 logger.LogInformation("Payment completed for order {OrderId}", message.OrderId);
             }
             else

@@ -6,7 +6,7 @@ namespace Inventory.Worker.IntegrationTests.TestDoubles;
 
 /// <summary>
 /// A separate MassTransit bus on the same RabbitMQ. It plays the neighbouring services:
-/// it publishes the events Inventory consumes and records the events Inventory publishes.
+/// it sends the commands and publishes the events Inventory consumes, and records the events Inventory publishes.
 /// </summary>
 public sealed class TestBus : IAsyncDisposable
 {
@@ -35,6 +35,12 @@ public sealed class TestBus : IAsyncDisposable
     public Task StartAsync() => _bus.StartAsync();
 
     public Task PublishAsync<T>(T message) where T : class => _bus.Publish(message);
+
+    public async Task SendAsync<T>(string queue, T command) where T : class
+    {
+        var endpoint = await _bus.GetSendEndpoint(new Uri($"queue:{queue}"));
+        await endpoint.Send(command);
+    }
 
     public int Count<T>(Func<T, bool> predicate) where T : class => _received.OfType<T>().Count(predicate);
 

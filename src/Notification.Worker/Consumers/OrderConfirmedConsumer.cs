@@ -1,12 +1,12 @@
 using MassTransit;
-using Shared.Contracts.Events;
+using Shared.Contracts.Commands;
 
 namespace Notification.Worker.Consumers;
 
 /// <summary>Tells the customer the order is confirmed, which is once the payment has gone through.</summary>
-public class OrderConfirmedConsumer(ILogger<OrderConfirmedConsumer> logger) : IConsumer<PaymentCompletedEvent>
+public class OrderConfirmedConsumer(ILogger<OrderConfirmedConsumer> logger) : IConsumer<NotifyCustomerAboutConfirmation>
 {
-    public async Task Consume(ConsumeContext<PaymentCompletedEvent> context)
+    public async Task Consume(ConsumeContext<NotifyCustomerAboutConfirmation> context)
     {
         var message = context.Message;
 
