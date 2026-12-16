@@ -21,3 +21,14 @@ services:
   notification.worker:
     environment:
       Chaos__Enabled: "false"
+
+
+  inventory.worker:
+    environment:
+      Chaos__Enabled: "false"
+
+  payment.worker:
+    environment:
+      Chaos__Enabled: "false"
+      # No random declines; the tests use the deterministic limit (orders above 100 EUR are declined).
+      Payment__FailureRate: "0"

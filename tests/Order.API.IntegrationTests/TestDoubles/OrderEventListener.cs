@@ -39,6 +39,9 @@ public sealed class OrderEventListener : IAsyncDisposable
 
     public Task StartAsync() => _bus.StartAsync();
 
+    /// <summary>Plays another service: publishes an event the Order API consumes.</summary>
+    public Task PublishAsync<T>(T message) where T : class => _bus.Publish(message);
+
     public async Task<OrderCreatedEvent> WaitForAsync(Guid orderId, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

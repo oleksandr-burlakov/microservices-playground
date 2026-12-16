@@ -81,6 +81,22 @@ public sealed class E2EFixture : IAsyncLifetime
     public async Task<CreatedOrder> ReadOrderAsync(IAPIResponse response) =>
         JsonSerializer.Deserialize<CreatedOrder>(await response.TextAsync(), Json)!;
 
+    /// <summary>The order changes status asynchronously, so the tests poll until it reaches the expected one.</summary>
+    public async Task<CreatedOrder> WaitForOrderStatusAsync(Guid orderId, string status, CancellationToken cancellationToken)
+    {
+        CreatedOrder? current = null;
+        await Poll.UntilAsync(async () =>
+            {
+                var response = await Order.GetAsync($"/orders/{orderId}");
+                current = await ReadOrderAsync(response);
+                return current.Status == status;
+            },
+            TimeSpan.FromSeconds(60),
+            $"order {orderId} to reach status {status} (last seen: {current?.Status})",
+            cancellationToken);
+        return current!;
+    }
+
     /// <summary>Waits until the service answers /health/ready, so the tests don't race the stack's start-up.</summary>
     public static Task WaitUntilReadyAsync(IAPIRequestContext api, string name, CancellationToken cancellationToken) =>
         Poll.UntilAsync(() => IsReadyAsync(api),
@@ -112,4 +128,4 @@ public sealed class E2EFixture : IAsyncLifetime
 }
 
 /// <summary>The part of Order.API's response the tests look at.</summary>
-public sealed record CreatedOrder(Guid Id, Guid ProductId, int Quantity, Money TotalPrice);
+public sealed record CreatedOrder(Guid Id, Guid ProductId, int Quantity, Money TotalPrice, string Status, string? CancellationReason);

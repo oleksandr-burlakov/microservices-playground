@@ -72,7 +72,7 @@ public sealed class WorkerFixture : IAsyncLifetime
         await _publisher.StartAsync();
     }
 
-    public Task PublishAsync(OrderCreatedEvent message, Guid messageId) =>
+    public Task PublishAsync(PaymentCompletedEvent message, Guid messageId) =>
         _publisher!.Publish(message, context => context.MessageId = messageId);
 
     /// <summary>Waits until the worker's inbox has marked the message as consumed.</summary>

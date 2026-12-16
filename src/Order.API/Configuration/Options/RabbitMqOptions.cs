@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Order.API.Options;
+namespace Order.API.Configuration.Options;
 
 public class RabbitMqOptions
 {

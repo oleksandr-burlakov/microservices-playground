@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Notification.Worker.Options;
+namespace Payment.Worker.Configuration.Options;
 
 public class RabbitMqOptions
 {

@@ -102,10 +102,10 @@ The section numbers below are topic numbers, not the execution order.
 
 **Direction:** a business process that spans several services and can fail halfway.
 
-- [ ] Add `Inventory.Worker` (reserve stock) and `Payment.Worker` (charge, with random failures).
-- [ ] Add an order status: `Pending` → `Reserved` → `Paid` → `Completed` / `Cancelled`.
+- [Done] Add `Inventory.Worker` (reserve stock) and `Payment.Worker` (charge, with random failures).
+- [Done] Add an order status: `Pending` → `Reserved` → `Paid` / `Cancelled` (choreography: the services react to each other's events; `Completed` comes with the Saga).
 - [ ] Implement a **Saga** with a MassTransit state machine.
-- [ ] Add compensation: release reserved stock when payment fails.
+- [Done] Add compensation: release reserved stock when payment fails (as an event reaction for now; the Saga will own it).
 - [ ] Add a timeout for steps that never answer.
 - [ ] Optional: an API gateway (YARP) and authentication (for example Keycloak).
 

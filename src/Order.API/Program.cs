@@ -11,11 +11,12 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Order.API.Communication.Product;
+using Order.API.Consumers;
 using Order.API.Constants;
 using Order.API.Data;
 using Order.API.Endpoints;
 using Order.API.Models;
-using Order.API.Options;
+using Order.API.Configuration.Options;
 using Order.API.Services;
 using Order.API.Validators;
 using Shared.Chaos;
@@ -81,6 +82,12 @@ builder.Services.AddMassTransit(x =>
         o.UsePostgres();
         o.UseBusOutbox();
     });
+    x.AddConfigureEndpointsCallback((context, _, endpoint) =>
+    {
+        endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(2)));
+        endpoint.UseEntityFrameworkOutbox<OrderDbContext>(context);
+    });
+    x.AddConsumer<OrderStatusConsumer>((context, consumer) => consumer.UseChaos(context));
 
     x.UsingRabbitMq((context, cfg) =>
     {
@@ -90,6 +97,8 @@ builder.Services.AddMassTransit(x =>
             h.Username(rabbit.Username);
             h.Password(rabbit.Password);
         });
+
+        cfg.ConfigureEndpoints(context);
     });
 });
 

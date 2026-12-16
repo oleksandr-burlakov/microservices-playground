@@ -9,7 +9,7 @@ public class RabbitMqDownTests(E2EFixture fixture)
     [Fact(Skip = E2EEnvironment.SkipReason, SkipUnless = nameof(E2EEnvironment.Enabled), SkipType = typeof(E2EEnvironment))]
     public async Task OrderIsAcceptedWhileRabbitMqIsDown_AndDeliveredAfterItReturns()
     {
-        var product = await fixture.GetProductByNameAsync("Flour");
+        var product = await fixture.GetProductByNameAsync("Chips");
         Guid orderId;
 
         await DockerCompose.StopAsync("rabbitmq", Ct);
@@ -36,5 +36,8 @@ public class RabbitMqDownTests(E2EFixture fixture)
             TimeSpan.FromSeconds(120),
             $"notification.worker to handle order {orderId} after RabbitMQ returned",
             Ct);
+
+        // And the whole chain (stock, payment) ran after the outage.
+        await fixture.WaitForOrderStatusAsync(orderId, "Paid", Ct);
     }
 }

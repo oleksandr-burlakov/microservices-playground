@@ -4,21 +4,18 @@ using Shared.Contracts.SharedModels;
 
 namespace Notification.Worker.IntegrationTests.Consumers;
 
-public class OrderCreatedConsumerTests(WorkerFixture fixture)
+public class OrderConfirmedConsumerTests(WorkerFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static OrderCreatedEvent NewEvent() => new()
+    private static PaymentCompletedEvent NewEvent() => new()
     {
         OrderId = Guid.NewGuid(),
-        ProductName = "Chips",
-        Quantity = 2,
-        TotalPrice = new Money(2.20m, CurrencyCode.EUR),
-        CreatedAt = DateTime.UtcNow
+        Amount = new Money(2.20m, CurrencyCode.EUR)
     };
 
     [Fact]
-    public async Task OrderCreatedEvent_IsConsumedAndRecordedInInbox()
+    public async Task PaymentCompletedEvent_IsConsumedAndRecordedInInbox()
     {
         var message = NewEvent();
         var messageId = Guid.NewGuid();

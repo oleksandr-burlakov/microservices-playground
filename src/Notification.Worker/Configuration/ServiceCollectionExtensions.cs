@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Notification.Worker.Consumers;
 using Notification.Worker.Data;
-using Notification.Worker.Options;
+using Notification.Worker.Configuration.Options;
 using Shared.Chaos;
 
 namespace Notification.Worker;
@@ -37,7 +37,7 @@ public static class ServiceCollectionExtensions
                 });
             });
 
-            x.AddConsumer<OrderCreatedConsumer>((context, consumer) => consumer.UseChaos(context));
+            x.AddConsumer<OrderConfirmedConsumer>((context, consumer) => consumer.UseChaos(context));
 
             x.UsingRabbitMq((context, cfg) =>
             {

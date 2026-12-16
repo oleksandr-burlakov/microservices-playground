@@ -84,6 +84,7 @@ public class OrderModule : ICarterModule
         await publishEndpoint.Publish(new OrderCreatedEvent
         {
             OrderId = order.Id,
+            ProductId = order.ProductId,
             Quantity = order.Quantity,
             TotalPrice = order.TotalPrice,
             ProductName = product.Name,

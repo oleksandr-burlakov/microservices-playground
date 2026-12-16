@@ -35,6 +35,7 @@ public class CreateOrderTests(OrderApiFixture fixture)
         Assert.NotNull(created);
         Assert.Equal($"/orders/{created.Id}", response.Headers.Location?.OriginalString);
         Assert.Equal(new Money(7.50m, CurrencyCode.EUR), created.TotalPrice);
+        Assert.Equal(OrderStatus.Pending, created.Status);
 
         // 1. The row is really in PostgreSQL, including the Money complex property.
         using (var scope = fixture.Services.CreateScope())
@@ -48,6 +49,7 @@ public class CreateOrderTests(OrderApiFixture fixture)
 
         // 2. The event really travelled through the outbox and RabbitMQ to another bus.
         var received = await fixture.Events.WaitForAsync(created.Id, Ct);
+        Assert.Equal(product.Id, received.ProductId);
         Assert.Equal(product.Name, received.ProductName);
         Assert.Equal(3, received.Quantity);
         Assert.Equal(new Money(7.50m, CurrencyCode.EUR), received.TotalPrice);

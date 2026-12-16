@@ -79,6 +79,30 @@
       postgres:
         condition: service_healthy
 
+  inventory.migrator:
+    image: inventory.migrator
+    build:
+      context: .
+      dockerfile: src/Inventory.Worker/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=inventory;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  payment.migrator:
+    image: payment.migrator
+    build:
+      context: .
+      dockerfile: src/Payment.Worker/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=payments;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   product.api:
     image: product.api
     build:
@@ -147,11 +171,54 @@
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
       OTEL_SERVICE_NAME: "notification-worker"
     deploy:
-      replicas: 3
+      replicas: 2
     depends_on:
       rabbitmq:
         condition: service_healthy
       notification.migrator:
+        condition: service_completed_successfully
+
+  inventory.worker:
+    image: inventory.worker
+    build:
+      context: .
+      dockerfile: src/Inventory.Worker/Dockerfile
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=inventory;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+      Chaos__Enabled: "true"
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER:-guest}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+      OTEL_SERVICE_NAME: "inventory-worker"
+    deploy:
+      replicas: 2
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      inventory.migrator:
+        condition: service_completed_successfully
+
+  payment.worker:
+    image: payment.worker
+    build:
+      context: .
+      dockerfile: src/Payment.Worker/Dockerfile
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=payments;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};GSS Encryption Mode=Disable
+      Chaos__Enabled: "true"
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER:-guest}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-guest}
+      Payment__FailureRate: "0.1"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+      OTEL_SERVICE_NAME: "payment-worker"
+    deploy:
+      replicas: 2
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      payment.migrator:
         condition: service_completed_successfully
 
 volumes:
