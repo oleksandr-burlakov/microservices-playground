@@ -5,5 +5,7 @@ public static class QueueNames
 {
     public const string ReserveInventory = "reserve-inventory";
     public const string ChargePayment = "charge-payment";
+    public const string ReleaseInventory = "release-inventory";
     public const string NotifyCustomerAboutConfirmation = "notify-customer-about-confirmation";
+    public const string NotifyCustomerAboutFailure = "notify-customer-about-failure";
 }

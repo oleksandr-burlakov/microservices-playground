@@ -40,6 +40,8 @@ public static class ServiceCollectionExtensions
 
             x.AddConsumer<OrderConfirmedConsumer>((context, consumer) => consumer.UseChaos(context))
                 .Endpoint(e => e.Name = QueueNames.NotifyCustomerAboutConfirmation);
+            x.AddConsumer<OrderFailedConsumer>((context, consumer) => consumer.UseChaos(context))
+                .Endpoint(e => e.Name = QueueNames.NotifyCustomerAboutFailure);
 
             x.UsingRabbitMq((context, cfg) =>
             {

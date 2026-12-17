@@ -20,7 +20,7 @@ public class OrderConfirmedConsumerTests(WorkerFixture fixture)
         var message = NewCommand();
         var messageId = Guid.NewGuid();
 
-        await fixture.SendAsync(message, messageId);
+        await fixture.SendAsync(QueueNames.NotifyCustomerAboutConfirmation, message, messageId);
         await fixture.WaitUntilConsumedAsync(messageId, Ct);
 
         Assert.Equal(1, fixture.Logs.Count($"Notification sent for order {message.OrderId}"));
@@ -33,8 +33,8 @@ public class OrderConfirmedConsumerTests(WorkerFixture fixture)
         var message = NewCommand();
         var messageId = Guid.NewGuid();
 
-        await fixture.SendAsync(message, messageId);
-        await fixture.SendAsync(message, messageId);
+        await fixture.SendAsync(QueueNames.NotifyCustomerAboutConfirmation, message, messageId);
+        await fixture.SendAsync(QueueNames.NotifyCustomerAboutConfirmation, message, messageId);
         await fixture.WaitUntilConsumedAsync(messageId, Ct);
 
         // Give the duplicate time to be picked up and (correctly) skipped by the inbox before counting.

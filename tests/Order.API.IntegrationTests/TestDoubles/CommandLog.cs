@@ -9,6 +9,8 @@ public sealed class CommandLog
 
     public void Add(object command) => _received.Enqueue(command);
 
+    public bool Has<T>(Func<T, bool> predicate) where T : class => _received.OfType<T>().Any(predicate);
+
     public async Task<T> WaitForAsync<T>(Func<T, bool> predicate, CancellationToken cancellationToken) where T : class
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -45,6 +45,10 @@ public sealed class OrderEventListener : IAsyncDisposable
                 endpoint.Handler<ChargePayment>(context => Record(context.Message)));
             cfg.ReceiveEndpoint(QueueNames.NotifyCustomerAboutConfirmation, endpoint =>
                 endpoint.Handler<NotifyCustomerAboutConfirmation>(context => Record(context.Message)));
+            cfg.ReceiveEndpoint(QueueNames.ReleaseInventory, endpoint =>
+                endpoint.Handler<ReleaseInventory>(context => Record(context.Message)));
+            cfg.ReceiveEndpoint(QueueNames.NotifyCustomerAboutFailure, endpoint =>
+                endpoint.Handler<NotifyCustomerAboutFailure>(context => Record(context.Message)));
         });
     }
 

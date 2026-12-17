@@ -1,14 +1,18 @@
 using Inventory.Worker.Data;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
 
 namespace Inventory.Worker.Consumers;
 
-/// <summary>Compensation: gives the reserved stock back when the payment failed.</summary>
-public class ReleaseStockConsumer(InventoryDbContext db, ILogger<ReleaseStockConsumer> logger) : IConsumer<PaymentFailedEvent>
+/// <summary>
+/// Compensation: gives the reserved stock back. The saga waits for the answer,
+/// so <see cref="StockReleasedEvent"/> is published on every path, also when there is nothing to release.
+/// </summary>
+public class ReleaseStockConsumer(InventoryDbContext db, ILogger<ReleaseStockConsumer> logger) : IConsumer<ReleaseInventory>
 {
-    public async Task Consume(ConsumeContext<PaymentFailedEvent> context)
+    public async Task Consume(ConsumeContext<ReleaseInventory> context)
     {
         var orderId = context.Message.OrderId;
         var cancellationToken = context.CancellationToken;
@@ -19,6 +23,7 @@ public class ReleaseStockConsumer(InventoryDbContext db, ILogger<ReleaseStockCon
             if (reservation is null || reservation.Status != ReservationStatus.Reserved)
             {
                 logger.LogInformation("Nothing to release for order {OrderId}", orderId);
+                await context.Publish(new StockReleasedEvent { OrderId = orderId }, cancellationToken);
                 return;
             }
 
@@ -29,6 +34,7 @@ public class ReleaseStockConsumer(InventoryDbContext db, ILogger<ReleaseStockCon
                     .SetProperty(x => x.Available, x => x.Available + reservation.Quantity)
                     .SetProperty(x => x.Reserved, x => x.Reserved - reservation.Quantity), cancellationToken);
 
+            await context.Publish(new StockReleasedEvent { OrderId = orderId }, cancellationToken);
             logger.LogInformation("Stock released for order {OrderId}", orderId);
         }
     }

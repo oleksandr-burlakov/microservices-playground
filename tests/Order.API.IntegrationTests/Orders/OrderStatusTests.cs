@@ -9,7 +9,7 @@ namespace Order.API.IntegrationTests.Orders;
 
 /// <summary>
 /// The other services are played by a test bus that publishes their outcome events.
-/// Success events are handled by the saga, failure events still by <c>OrderStatusConsumer</c>.
+/// All of them are handled by the order saga; its commands are tested in <c>Sagas/OrderSagaTests</c>.
 /// The tests then read the status back through the real <c>GET /orders/{id}</c>.
 /// </summary>
 public class OrderStatusTests(OrderApiFixture fixture)

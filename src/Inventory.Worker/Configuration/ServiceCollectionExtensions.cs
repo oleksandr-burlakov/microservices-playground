@@ -42,7 +42,8 @@ public static class ServiceCollectionExtensions
 
             x.AddConsumer<ReserveStockConsumer>((context, consumer) => consumer.UseChaos(context))
                 .Endpoint(e => e.Name = QueueNames.ReserveInventory);
-            x.AddConsumer<ReleaseStockConsumer>((context, consumer) => consumer.UseChaos(context));
+            x.AddConsumer<ReleaseStockConsumer>((context, consumer) => consumer.UseChaos(context))
+                .Endpoint(e => e.Name = QueueNames.ReleaseInventory);
 
             x.UsingRabbitMq((context, cfg) =>
             {

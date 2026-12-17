@@ -72,9 +72,9 @@ public sealed class WorkerFixture : IAsyncLifetime
         await _publisher.StartAsync();
     }
 
-    public async Task SendAsync(NotifyCustomerAboutConfirmation command, Guid messageId)
+    public async Task SendAsync<T>(string queue, T command, Guid messageId) where T : class
     {
-        var endpoint = await _publisher!.GetSendEndpoint(new Uri($"queue:{QueueNames.NotifyCustomerAboutConfirmation}"));
+        var endpoint = await _publisher!.GetSendEndpoint(new Uri($"queue:{queue}"));
         await endpoint.Send(command, context => context.MessageId = messageId);
     }
 

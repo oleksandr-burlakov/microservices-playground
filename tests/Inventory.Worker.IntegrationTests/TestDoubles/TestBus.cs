@@ -28,6 +28,7 @@ public sealed class TestBus : IAsyncDisposable
                 endpoint.AutoDelete = true;
                 endpoint.Handler<StockReservedEvent>(Record);
                 endpoint.Handler<StockReservationFailedEvent>(Record);
+                endpoint.Handler<StockReleasedEvent>(Record);
             });
         });
     }

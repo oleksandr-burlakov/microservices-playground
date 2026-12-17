@@ -59,35 +59,37 @@ public class StockConsumerTests(InventoryFixture fixture)
     }
 
     [Fact]
-    public async Task PaymentFailed_ReleasesTheReservedStock_AndASecondReleaseChangesNothing()
+    public async Task ReleaseInventory_ReleasesTheReservedStock_AndASecondCommandChangesNothingButIsAnswered()
     {
         var order = NewOrder(InventorySeeder.CocaColaId, quantity: 5);
         await fixture.Bus.SendAsync(QueueNames.ReserveInventory, order);
         await fixture.Bus.WaitForAsync<StockReservedEvent>(e => e.OrderId == order.OrderId, Ct);
         Assert.Equal((995, 5), await fixture.GetStockAsync(InventorySeeder.CocaColaId, Ct));
 
-        await fixture.Bus.PublishAsync(new PaymentFailedEvent { OrderId = order.OrderId, Reason = "Card declined" });
-        await fixture.EventuallyAsync(
-            async () => (await fixture.GetReservationAsync(order.OrderId, Ct))!.Status == ReservationStatus.Released,
-            "reservation released", Ct);
+        var release = new ReleaseInventory { OrderId = order.OrderId };
+        await fixture.Bus.SendAsync(QueueNames.ReleaseInventory, release);
+        await fixture.Bus.WaitForAsync<StockReleasedEvent>(e => e.OrderId == order.OrderId, Ct);
+        Assert.Equal(ReservationStatus.Released, (await fixture.GetReservationAsync(order.OrderId, Ct))!.Status);
         Assert.Equal((1000, 0), await fixture.GetStockAsync(InventorySeeder.CocaColaId, Ct));
 
         // A new message (new MessageId) for the same order gets past the inbox, so the consumer itself has to be idempotent.
-        await fixture.Bus.PublishAsync(new PaymentFailedEvent { OrderId = order.OrderId, Reason = "Card declined" });
-        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
+        await fixture.Bus.SendAsync(QueueNames.ReleaseInventory, release);
+        await fixture.EventuallyAsync(
+            () => Task.FromResult(fixture.Bus.Count<StockReleasedEvent>(e => e.OrderId == order.OrderId) == 2),
+            "second release answered", Ct);
 
         Assert.Equal((1000, 0), await fixture.GetStockAsync(InventorySeeder.CocaColaId, Ct));
         Assert.Equal(1, fixture.Logs.Count($"Stock released for order {order.OrderId}"));
     }
 
     [Fact]
-    public async Task PaymentFailed_ForUnknownOrder_IsIgnored()
+    public async Task ReleaseInventory_ForUnknownOrder_IsStillAnswered()
     {
         var orderId = Guid.NewGuid();
 
-        await fixture.Bus.PublishAsync(new PaymentFailedEvent { OrderId = orderId, Reason = "Card declined" });
-        await fixture.EventuallyAsync(
-            () => Task.FromResult(fixture.Logs.Count($"Nothing to release for order {orderId}") == 1),
-            "release skipped", Ct);
+        await fixture.Bus.SendAsync(QueueNames.ReleaseInventory, new ReleaseInventory { OrderId = orderId });
+
+        await fixture.Bus.WaitForAsync<StockReleasedEvent>(e => e.OrderId == orderId, Ct);
+        Assert.Equal(1, fixture.Logs.Count($"Nothing to release for order {orderId}"));
     }
 }

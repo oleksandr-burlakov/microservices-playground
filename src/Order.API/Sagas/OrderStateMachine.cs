@@ -6,18 +6,23 @@ using Shared.Contracts.Events;
 namespace Order.API.Sagas;
 
 /// <summary>
-/// Orchestrates the order process: reserve stock, charge, notify the customer. See saga.md.
-/// Only the happy path lives here so far; failure events are still handled by choreography.
+/// Orchestrates the order process: reserve stock, charge, notify the customer, and compensate
+/// when a step reports a business failure. See saga.md.
 /// </summary>
 public class OrderStateMachine : MassTransitStateMachine<OrderState>
 {
     public State AwaitingReservation { get; private set; } = null!;
     public State AwaitingCharge { get; private set; } = null!;
+    public State AwaitingInventoryRelease { get; private set; } = null!;
     public State Confirmed { get; private set; } = null!;
+    public State Failed { get; private set; } = null!;
 
     public Event<OrderCreatedEvent> OrderCreated { get; private set; } = null!;
     public Event<StockReservedEvent> InventoryReserved { get; private set; } = null!;
+    public Event<StockReservationFailedEvent> InventoryReserveFailed { get; private set; } = null!;
     public Event<PaymentCompletedEvent> ChargeSucceeded { get; private set; } = null!;
+    public Event<PaymentFailedEvent> ChargeDeclined { get; private set; } = null!;
+    public Event<StockReleasedEvent> InventoryReleased { get; private set; } = null!;
 
     public OrderStateMachine()
     {
@@ -25,7 +30,10 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
 
         Event(() => OrderCreated, x => x.CorrelateById(context => context.Message.OrderId));
         Event(() => InventoryReserved, x => x.CorrelateById(context => context.Message.OrderId));
+        Event(() => InventoryReserveFailed, x => x.CorrelateById(context => context.Message.OrderId));
         Event(() => ChargeSucceeded, x => x.CorrelateById(context => context.Message.OrderId));
+        Event(() => ChargeDeclined, x => x.CorrelateById(context => context.Message.OrderId));
+        Event(() => InventoryReleased, x => x.CorrelateById(context => context.Message.OrderId));
 
         Initially(
             When(OrderCreated)
@@ -46,7 +54,14 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                     OrderId = context.Saga.CorrelationId,
                     Amount = context.Saga.TotalPrice
                 })
-                .TransitionTo(AwaitingCharge));
+                .TransitionTo(AwaitingCharge),
+            When(InventoryReserveFailed)
+                .ThenAsync(context => UpdateOrderAsync(context, order => order.Cancel($"Stock: {context.Message.Reason}")))
+                .Send(Queue(QueueNames.NotifyCustomerAboutFailure), context => new NotifyCustomerAboutFailure
+                {
+                    OrderId = context.Saga.CorrelationId
+                })
+                .TransitionTo(Failed));
 
         During(AwaitingCharge,
             When(ChargeSucceeded)
@@ -56,7 +71,23 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                     OrderId = context.Saga.CorrelationId,
                     Amount = context.Message.Amount
                 })
-                .TransitionTo(Confirmed));
+                .TransitionTo(Confirmed),
+            // The customer is told right away. Releasing the stock is internal, but the saga waits for it.
+            When(ChargeDeclined)
+                .ThenAsync(context => UpdateOrderAsync(context, order => order.Cancel($"Payment: {context.Message.Reason}")))
+                .Send(Queue(QueueNames.NotifyCustomerAboutFailure), context => new NotifyCustomerAboutFailure
+                {
+                    OrderId = context.Saga.CorrelationId
+                })
+                .Send(Queue(QueueNames.ReleaseInventory), context => new ReleaseInventory
+                {
+                    OrderId = context.Saga.CorrelationId
+                })
+                .TransitionTo(AwaitingInventoryRelease));
+
+        During(AwaitingInventoryRelease,
+            When(InventoryReleased)
+                .TransitionTo(Failed));
     }
 
     private static Uri Queue(string name) => new($"queue:{name}");

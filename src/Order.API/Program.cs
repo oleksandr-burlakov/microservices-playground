@@ -11,7 +11,6 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Order.API.Communication.Product;
-using Order.API.Consumers;
 using Order.API.Constants;
 using Order.API.Data;
 using Order.API.Endpoints;
@@ -88,7 +87,6 @@ builder.Services.AddMassTransit(x =>
         endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(2)));
         endpoint.UseEntityFrameworkOutbox<OrderDbContext>(context);
     });
-    x.AddConsumer<OrderStatusConsumer>((context, consumer) => consumer.UseChaos(context));
     x.AddSagaStateMachine<OrderStateMachine, OrderState>()
         .EntityFrameworkRepository(r =>
         {
