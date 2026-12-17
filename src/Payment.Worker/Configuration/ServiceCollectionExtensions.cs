@@ -48,6 +48,8 @@ public static class ServiceCollectionExtensions
 
             x.AddConsumer<ProcessPaymentConsumer>((context, consumer) => consumer.UseChaos(context))
                 .Endpoint(e => e.Name = QueueNames.ChargePayment);
+            x.AddConsumer<ExecuteChargeConsumer>((context, consumer) => consumer.UseChaos(context))
+                .Endpoint(e => e.Name = Messages.ExecuteCharge.QueueName);
 
             x.UsingRabbitMq((context, cfg) =>
             {

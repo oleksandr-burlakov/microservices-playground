@@ -37,6 +37,7 @@ public sealed class OrderEventListener : IAsyncDisposable
                     Slot(context.Message.OrderId).TrySetResult(context.Message);
                     return Task.CompletedTask;
                 });
+                endpoint.Handler<Fault<PaymentCompletedEvent>>(context => Record(context.Message));
             });
 
             cfg.ReceiveEndpoint(QueueNames.ReserveInventory, endpoint =>
@@ -62,6 +63,10 @@ public sealed class OrderEventListener : IAsyncDisposable
 
     /// <summary>Plays another service: publishes an event the Order API consumes.</summary>
     public Task PublishAsync<T>(T message) where T : class => _bus.Publish(message);
+
+    /// <summary>Publishes with a chosen MessageId, so a test can wait until the API has consumed exactly this message.</summary>
+    public Task PublishAsync<T>(T message, Guid messageId) where T : class =>
+        _bus.Publish(message, context => context.MessageId = messageId);
 
     public async Task<OrderCreatedEvent> WaitForAsync(Guid orderId, CancellationToken cancellationToken)
     {

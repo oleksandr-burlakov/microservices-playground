@@ -190,6 +190,23 @@ namespace Notification.Worker.Data.Migrations
                     b.ToTable("OutboxState");
                 });
 
+            modelBuilder.Entity("Notification.Worker.Data.SentNotification", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OrderId", "Type");
+
+                    b.ToTable("SentNotifications", (string)null);
+                });
+
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.OutboxMessage", b =>
                 {
                     b.HasOne("MassTransit.EntityFrameworkCoreIntegration.OutboxState", null)

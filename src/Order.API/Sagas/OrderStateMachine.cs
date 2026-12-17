@@ -46,6 +46,11 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                 })
                 .TransitionTo(AwaitingReservation));
 
+        // An event is ignored only in states where it should be nothing but a duplicate of a reply that was
+        // already handled. Anywhere else it is unexpected and throws.
+        DuringAny(
+            Ignore(OrderCreated));
+
         During(AwaitingReservation,
             When(InventoryReserved)
                 .ThenAsync(context => UpdateOrderAsync(context, order => order.MarkReserved()))
@@ -64,6 +69,7 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                 .TransitionTo(Failed));
 
         During(AwaitingCharge,
+            Ignore(InventoryReserved),
             When(ChargeSucceeded)
                 .ThenAsync(context => UpdateOrderAsync(context, order => order.MarkPaid()))
                 .Send(Queue(QueueNames.NotifyCustomerAboutConfirmation), context => new NotifyCustomerAboutConfirmation
@@ -86,8 +92,23 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                 .TransitionTo(AwaitingInventoryRelease));
 
         During(AwaitingInventoryRelease,
+            Ignore(InventoryReserved),
+            Ignore(ChargeDeclined),
             When(InventoryReleased)
                 .TransitionTo(Failed));
+
+        During(Confirmed,
+            Ignore(InventoryReserved),
+            Ignore(ChargeSucceeded));
+
+        // Failed is reached both from a failed reservation and from a declined charge, so for some of these
+        // the reply could in theory contradict the first one instead of repeating it. That should not happen
+        // while each command is sent once per order. ChargeSucceeded is left out on purpose: money may have moved.
+        During(Failed,
+            Ignore(InventoryReserved),
+            Ignore(InventoryReserveFailed),
+            Ignore(ChargeDeclined),
+            Ignore(InventoryReleased));
     }
 
     private static Uri Queue(string name) => new($"queue:{name}");

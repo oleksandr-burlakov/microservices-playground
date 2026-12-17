@@ -1,5 +1,6 @@
 using Payment.Worker.Data;
 using Payment.Worker.IntegrationTests.Infrastructure;
+using Payment.Worker.Messages;
 using Shared.Contracts.Commands;
 using Shared.Contracts.Events;
 using Shared.Contracts.SharedModels;
@@ -57,6 +58,24 @@ public class ProcessPaymentConsumerTests(PaymentFixture fixture)
         await Task.Delay(TimeSpan.FromSeconds(3), Ct);
 
         Assert.Equal(1, await fixture.PaymentCountAsync(message.OrderId, Ct));
+        Assert.Equal(1, fixture.Bus.Count<PaymentCompletedEvent>(e => e.OrderId == message.OrderId));
+    }
+
+    [Fact]
+    public async Task ExecuteChargeForAnAlreadyChargedOrder_PublishesNothingNew()
+    {
+        var message = NewCharge(30m);
+
+        await fixture.Bus.SendAsync(QueueNames.ChargePayment, message);
+        await fixture.Bus.WaitForAsync<PaymentCompletedEvent>(e => e.OrderId == message.OrderId, Ct);
+        await fixture.Bus.SendAsync(ExecuteCharge.QueueName, new ExecuteCharge { OrderId = message.OrderId, Amount = message.Amount });
+
+        await fixture.EventuallyAsync(
+            () => Task.FromResult(fixture.Logs.Count($"Order {message.OrderId} was already charged, skipping") == 1),
+            "the second ExecuteCharge was skipped", Ct);
+        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+
+        Assert.Equal(PaymentStatus.Completed, (await fixture.GetPaymentAsync(message.OrderId, Ct))!.Status);
         Assert.Equal(1, fixture.Bus.Count<PaymentCompletedEvent>(e => e.OrderId == message.OrderId));
     }
 }

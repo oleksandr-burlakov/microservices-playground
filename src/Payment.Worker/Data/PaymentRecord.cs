@@ -4,6 +4,7 @@ namespace Payment.Worker.Data;
 
 public enum PaymentStatus
 {
+    Pending,
     Completed,
     Failed
 }

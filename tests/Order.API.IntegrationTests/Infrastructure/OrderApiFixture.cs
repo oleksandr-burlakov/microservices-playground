@@ -1,3 +1,4 @@
+using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -80,6 +81,30 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException($"No saga was created for order {orderId} in 30 s.");
+        }
+    }
+
+    /// <summary>Waits until the API's inbox has marked the message as consumed. A message whose handling throws never is.</summary>
+    public async Task WaitUntilConsumedAsync(Guid messageId, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+        try
+        {
+            while (true)
+            {
+                using var scope = Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+                if (await db.Set<InboxState>().AnyAsync(i => i.MessageId == messageId && i.Consumed != null, timeout.Token))
+                    return;
+
+                await Task.Delay(TimeSpan.FromMilliseconds(200), timeout.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Message {messageId} was not consumed by the API in 30 s.");
         }
     }
 

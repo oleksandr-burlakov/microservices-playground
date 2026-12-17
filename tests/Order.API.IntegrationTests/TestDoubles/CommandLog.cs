@@ -11,6 +11,8 @@ public sealed class CommandLog
 
     public bool Has<T>(Func<T, bool> predicate) where T : class => _received.OfType<T>().Any(predicate);
 
+    public int Count<T>(Func<T, bool> predicate) where T : class => _received.OfType<T>().Count(predicate);
+
     public async Task<T> WaitForAsync<T>(Func<T, bool> predicate, CancellationToken cancellationToken) where T : class
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

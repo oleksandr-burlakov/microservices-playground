@@ -109,6 +109,16 @@ public sealed class WorkerFixture : IAsyncLifetime
         return await db.Set<InboxState>().CountAsync(i => i.MessageId == messageId, cancellationToken);
     }
 
+    public async Task<List<NotificationType>> SentNotificationsAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        using var scope = _host!.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationDbContext>();
+        return await db.SentNotifications
+            .Where(n => n.OrderId == orderId)
+            .Select(n => n.Type)
+            .ToListAsync(cancellationToken);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_publisher is not null)

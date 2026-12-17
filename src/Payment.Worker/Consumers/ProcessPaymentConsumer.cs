@@ -1,15 +1,17 @@
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Payment.Worker.Data;
-using Payment.Worker.Services;
+using Payment.Worker.Messages;
 using Shared.Contracts.Commands;
-using Shared.Contracts.Events;
 
 namespace Payment.Worker.Consumers;
 
+/// <summary>
+/// First half of a charge: records the intent and hands over to <see cref="ExecuteChargeConsumer"/>.
+/// The gateway is not called here, because nothing is committed until this consumer has finished.
+/// </summary>
 public class ProcessPaymentConsumer(
     PaymentDbContext db,
-    IPaymentGateway gateway,
     ILogger<ProcessPaymentConsumer> logger) : IConsumer<ChargePayment>
 {
     public async Task Consume(ConsumeContext<ChargePayment> context)
@@ -21,30 +23,21 @@ public class ProcessPaymentConsumer(
         {
             if (await db.Payments.AnyAsync(p => p.OrderId == message.OrderId, cancellationToken))
             {
-                logger.LogInformation("Order {OrderId} was already charged, skipping", message.OrderId);
+                logger.LogInformation("Payment for order {OrderId} was already requested, skipping", message.OrderId);
                 return;
             }
-
-            var outcome = await gateway.ChargeAsync(message.Amount, cancellationToken);
 
             db.Payments.Add(new PaymentRecord
             {
                 OrderId = message.OrderId,
                 Amount = message.Amount,
-                Status = outcome.Succeeded ? PaymentStatus.Completed : PaymentStatus.Failed,
-                Reason = outcome.Reason
+                Status = PaymentStatus.Pending
             });
 
-            if (outcome.Succeeded)
-            {
-                await context.Publish(new PaymentCompletedEvent { OrderId = message.OrderId, Amount = message.Amount }, cancellationToken);
-                logger.LogInformation("Payment completed for order {OrderId}", message.OrderId);
-            }
-            else
-            {
-                await context.Publish(new PaymentFailedEvent { OrderId = message.OrderId, Reason = outcome.Reason ?? "Unknown" }, cancellationToken);
-                logger.LogWarning("Payment failed for order {OrderId}: {Reason}", message.OrderId, outcome.Reason);
-            }
+            var endpoint = await context.GetSendEndpoint(new Uri($"queue:{ExecuteCharge.QueueName}"));
+            await endpoint.Send(new ExecuteCharge { OrderId = message.OrderId, Amount = message.Amount }, cancellationToken);
+
+            logger.LogInformation("Payment requested for order {OrderId}", message.OrderId);
         }
     }
 }

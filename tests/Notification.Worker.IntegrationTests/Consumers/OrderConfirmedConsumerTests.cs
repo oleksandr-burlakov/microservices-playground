@@ -28,6 +28,20 @@ public class OrderConfirmedConsumerTests(WorkerFixture fixture)
     }
 
     [Fact]
+    public async Task SameOrderInTwoDifferentMessages_IsNotifiedOnce()
+    {
+        var message = NewCommand();
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+
+        await fixture.SendAsync(QueueNames.NotifyCustomerAboutConfirmation, message, first);
+        await fixture.WaitUntilConsumedAsync(first, Ct);
+        await fixture.SendAsync(QueueNames.NotifyCustomerAboutConfirmation, message, second);
+        await fixture.WaitUntilConsumedAsync(second, Ct);
+
+        Assert.Equal(1, fixture.Logs.Count($"Notification sent for order {message.OrderId}"));
+    }
+
+    [Fact]
     public async Task SameMessageDeliveredTwice_IsHandledOnce()
     {
         var message = NewCommand();
