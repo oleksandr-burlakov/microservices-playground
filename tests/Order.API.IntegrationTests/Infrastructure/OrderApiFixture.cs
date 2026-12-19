@@ -48,8 +48,8 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         _events = new OrderEventListener(_rabbit.Hostname, _rabbit.GetMappedPublicPort(5672), RabbitUser, RabbitPassword);
         await _events.StartAsync();
 
-        // Applies the real migrations (outbox and Quartz tables included) before the API starts:
-        // Quartz starts with the bus and needs its tables right away.
+        // Applies the real migrations (outbox tables included) before the API starts: the deadline sweeper
+        // queries the saga table right away.
         var options = new DbContextOptionsBuilder<OrderDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options;
         await using (var db = new OrderDbContext(options))
         {
@@ -59,7 +59,7 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         _ = Services; // starts the API
     }
 
-    /// <summary>Runs a query against the orders database, e.g. to look at Quartz's tables.</summary>
+    /// <summary>Runs a query against the orders database.</summary>
     public async Task<List<T>> QueryAsync<T>(FormattableString sql, CancellationToken cancellationToken)
     {
         using var scope = Services.CreateScope();
@@ -75,6 +75,44 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
             .Where(s => s.CorrelationId == orderId)
             .Select(s => s.CurrentState)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<bool> SagaExistsAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+        return await db.OrderSagas.AnyAsync(s => s.CorrelationId == orderId, cancellationToken);
+    }
+
+    /// <summary>Polls until the saga is in the given state (60 s at most).</summary>
+    public async Task WaitForSagaStateAsync(Guid orderId, string expected, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        try
+        {
+            while (await GetSagaStateAsync(orderId, timeout.Token) != expected)
+                await Task.Delay(TimeSpan.FromMilliseconds(100), timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Saga {orderId} did not reach {expected} (it is {await GetSagaStateAsync(orderId, cancellationToken)}).");
+        }
+    }
+
+    /// <summary>
+    /// Fast-forwards the saga's current deadline: it becomes due now, and the deadline sweeper (every 100 ms here)
+    /// fires it. The real durations stay in place, so no other test is ever raced by a deadline.
+    /// </summary>
+    public async Task ExpireDeadlineAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+        var updated = await db.Database.ExecuteSqlAsync(
+            $"""UPDATE "OrderSagas" SET "DeadlineAt" = now() - interval '1 second' WHERE "CorrelationId" = {orderId} AND "DeadlineToken" IS NOT NULL""",
+            cancellationToken);
+        if (updated != 1)
+            throw new InvalidOperationException($"Saga {orderId} has no deadline to expire (state {await GetSagaStateAsync(orderId, cancellationToken)}).");
     }
 
     /// <summary>Waits until the saga has handled <c>OrderCreatedEvent</c>, so it is ready for the workers' replies.</summary>
@@ -134,8 +172,9 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("RabbitMq:Password", RabbitPassword);
         builder.UseSetting("ProductApi:Url", "http://product-api.test"); // never called, the stub answers
         builder.UseSetting("Chaos:Enabled", "false");
-        // Release retries after 0.2, 0.4, 0.8, 1.6, 3.2 s instead of minutes.
-        builder.UseSetting("Saga:ReleaseRetryBaseDelay", "00:00:00.200");
+        // The saga's deadlines keep their real durations; tests fast-forward one with ExpireDeadlineAsync,
+        // and the sweeper fires it within 100 ms.
+        builder.UseSetting("Saga:DeadlineSweepInterval", "00:00:00.100");
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
 
         builder.ConfigureTestServices(services =>

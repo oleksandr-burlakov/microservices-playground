@@ -249,11 +249,14 @@ namespace Order.API.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<DateTimeOffset?>("DeadlineAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DeadlineToken")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("ReleaseRetryCount")
                         .HasColumnType("integer");
-
-                    b.Property<Guid?>("ReleaseRetryTokenId")
-                        .HasColumnType("uuid");
 
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
@@ -277,6 +280,9 @@ namespace Order.API.Data.Migrations
                         });
 
                     b.HasKey("CorrelationId");
+
+                    b.HasIndex("DeadlineAt")
+                        .HasFilter("\"DeadlineAt\" IS NOT NULL");
 
                     b.ToTable("OrderSagas", (string)null);
                 });

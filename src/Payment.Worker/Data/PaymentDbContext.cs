@@ -17,7 +17,8 @@ public class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbCo
 
         modelBuilder.Entity<PaymentRecord>(entity =>
         {
-            entity.ToTable("Payments");
+            entity.ToTable("Payments", table => table.HasCheckConstraint(
+                "CK_Payments_AmountUnlessAbandoned", "\"Amount\" IS NOT NULL OR \"Status\" = 'Abandoned'"));
             entity.HasKey(p => p.OrderId);
             entity.Property(p => p.OrderId).ValueGeneratedNever();
             entity.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);

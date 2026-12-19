@@ -100,7 +100,7 @@ public class ChargeSweeper(
         {
             case ChargeStatus.Completed:
                 payment.Status = PaymentStatus.Completed;
-                await publisher.Publish(new PaymentCompletedEvent { OrderId = orderId, Amount = payment.Amount }, cancellationToken);
+                await publisher.Publish(new PaymentCompletedEvent { OrderId = orderId, Amount = payment.RequireAmount() }, cancellationToken);
                 logger.LogInformation("Payment for order {OrderId} was completed at the gateway", orderId);
                 break;
 

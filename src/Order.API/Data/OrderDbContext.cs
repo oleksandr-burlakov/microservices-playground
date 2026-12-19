@@ -21,6 +21,8 @@ public class OrderDbContext(DbContextOptions<OrderDbContext> options) : DbContex
             entity.HasKey(s => s.CorrelationId);
             entity.Property(s => s.CorrelationId).ValueGeneratedNever();
             entity.Property(s => s.CurrentState).HasMaxLength(64);
+            // The deadline sweeper looks for due rows; only sagas that wait for something have one.
+            entity.HasIndex(s => s.DeadlineAt).HasFilter("\"DeadlineAt\" IS NOT NULL");
             // Two messages for the same saga can be handled by different replicas at once; the loser retries.
             entity.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
 

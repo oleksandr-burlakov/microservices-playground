@@ -13,9 +13,12 @@ public class OrderState : SagaStateMachineInstance
     /// <summary>Saved from <c>OrderCreatedEvent</c>, needed later to build <c>ChargePayment</c>.</summary>
     public Money TotalPrice { get; set; } = null!;
 
-    /// <summary>How many times a faulted <c>ReleaseInventory</c> was scheduled to be sent again.</summary>
+    /// <summary>How many times <c>ReleaseInventory</c> was sent again (after a fault or silence) since the release started.</summary>
     public int ReleaseRetryCount { get; set; }
 
-    /// <summary>Token of the pending scheduled <see cref="RetryRelease"/>, so it can be cancelled.</summary>
-    public Guid? ReleaseRetryTokenId { get; set; }
+    /// <summary>When the current state stops waiting. <c>null</c> when nothing is due (or the sweeper already fired it).</summary>
+    public DateTimeOffset? DeadlineAt { get; set; }
+
+    /// <summary>Identifies the current deadline. A <see cref="DeadlineReached"/> with another token is stale and ignored.</summary>
+    public Guid? DeadlineToken { get; set; }
 }

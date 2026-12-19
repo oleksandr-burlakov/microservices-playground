@@ -9,7 +9,7 @@ namespace Order.API.Sagas;
 
 /// <summary>
 /// Orchestrates the order process: reserve stock, charge, notify the customer, and compensate
-/// when a step reports a business failure or faults. See saga.md.
+/// when a step reports a business failure, faults, or stays silent past its deadline. See saga.md.
 /// </summary>
 public class OrderStateMachine : MassTransitStateMachine<OrderState>
 {
@@ -17,11 +17,18 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
 
     public State AwaitingReservation { get; private set; } = null!;
     public State AwaitingCharge { get; private set; } = null!;
+
+    /// <summary>The saga stopped waiting for the charge and asked Payment to abandon it. Payment's answer decides.</summary>
+    public State AbandoningCharge { get; private set; } = null!;
+
+    /// <summary>Payment never answered <c>AbandonCharge</c>. A person has to look; a late answer continues the flow.</summary>
+    public State ChargeUnresolved { get; private set; } = null!;
+
     public State AwaitingInventoryRelease { get; private set; } = null!;
     public State Confirmed { get; private set; } = null!;
     public State Failed { get; private set; } = null!;
 
-    /// <summary>Releasing the stock kept faulting. The stock stays held until someone fixes it (see saga.md).</summary>
+    /// <summary>Releasing the stock kept failing. The stock stays held until someone fixes it (see saga.md).</summary>
     public State ReleaseFailed { get; private set; } = null!;
 
     public Event<OrderCreatedEvent> OrderCreated { get; private set; } = null!;
@@ -36,8 +43,8 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
     public Event<Fault<ChargePayment>> ChargePaymentFaulted { get; private set; } = null!;
     public Event<Fault<ReleaseInventory>> ReleaseInventoryFaulted { get; private set; } = null!;
 
-    /// <summary>Sends <c>ReleaseInventory</c> again after a delay, through Quartz.</summary>
-    public Schedule<OrderState, RetryRelease> ReleaseRetry { get; private set; } = null!;
+    /// <summary>The saga's <c>DeadlineAt</c> passed. Only the one carrying the current token counts.</summary>
+    public Event<DeadlineReached> DeadlineReached { get; private set; } = null!;
 
     public OrderStateMachine(IOptions<SagaOptions> options)
     {
@@ -48,20 +55,21 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
         Event(() => OrderCreated, x => x.CorrelateById(context => context.Message.OrderId));
         Event(() => InventoryReserved, x => x.CorrelateById(context => context.Message.OrderId));
         Event(() => InventoryReserveFailed, x => x.CorrelateById(context => context.Message.OrderId));
-        Event(() => ChargeSucceeded, x => x.CorrelateById(context => context.Message.OrderId));
+        Event(() => ChargeSucceeded, x =>
+        {
+            x.CorrelateById(context => context.Message.OrderId);
+            // MassTransit drops a message whose saga is gone (deleted after FinishedSagaRetention). Fine for the
+            // other replies, but a success means money moved: it faults instead, so it reaches a person.
+            x.OnMissingInstance(m => m.Fault());
+        });
         Event(() => ChargeDeclined, x => x.CorrelateById(context => context.Message.OrderId));
         Event(() => InventoryReleased, x => x.CorrelateById(context => context.Message.OrderId));
+        Event(() => DeadlineReached, x => x.CorrelateById(context => context.Message.OrderId));
 
         // A fault carries the original command, so the order id is one level deeper.
         Event(() => ReserveInventoryFaulted, x => x.CorrelateById(context => context.Message.Message.OrderId));
         Event(() => ChargePaymentFaulted, x => x.CorrelateById(context => context.Message.Message.OrderId));
         Event(() => ReleaseInventoryFaulted, x => x.CorrelateById(context => context.Message.Message.OrderId));
-
-        Schedule(() => ReleaseRetry, saga => saga.ReleaseRetryTokenId, schedule =>
-        {
-            schedule.DelayProvider = context => ReleaseRetryDelay(context.Saga.ReleaseRetryCount);
-            schedule.Received = x => x.CorrelateById(context => context.Message.OrderId);
-        });
 
         Initially(
             When(OrderCreated)
@@ -72,12 +80,16 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                     ProductId = context.Message.ProductId,
                     Quantity = context.Message.Quantity
                 })
+                .Then(context => SetDeadline(context.Saga, _options.ReservationDeadline))
                 .TransitionTo(AwaitingReservation));
 
         // An event is ignored only in states where it should be nothing but a duplicate of a reply that was
-        // already handled (or a scheduled message that is no longer needed). Anywhere else it is unexpected and throws.
+        // already handled. Anywhere else it is unexpected and throws.
         DuringAny(
-            Ignore(OrderCreated));
+            Ignore(OrderCreated),
+            // A deadline that is no longer current: the saga moved on (and maybe set a new one) after it was fired.
+            When(DeadlineReached, context => !IsCurrent(context))
+                .Then(context => Logger(context).LogDebug("Stale deadline for order {OrderId} ignored", context.Saga.CorrelationId)));
 
         During(AwaitingReservation,
             When(InventoryReserved)
@@ -87,60 +99,79 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                     OrderId = context.Saga.CorrelationId,
                     Amount = context.Saga.TotalPrice
                 })
+                .Then(context => SetDeadline(context.Saga, _options.ChargeDeadline))
                 .TransitionTo(AwaitingCharge),
             FailBeforeReservation(When(InventoryReserveFailed), context => $"Stock: {context.Message.Reason}"),
             // Nothing was reserved: the stock update was rolled back with the rest of the consumer's transaction.
-            FailBeforeReservation(When(ReserveInventoryFaulted), _ => "Stock: reservation failed"));
+            FailBeforeReservation(When(ReserveInventoryFaulted), _ => "Stock: reservation failed"),
+            // No re-send: the command is still in the queue if the worker is down. A late reservation is released (Failed).
+            FailBeforeReservation(WhenDeadline(), _ => "Stock: no answer"));
 
         During(AwaitingCharge,
             Ignore(InventoryReserved),
             Ignore(ReserveInventoryFaulted),
-            When(ChargeSucceeded)
-                .ThenAsync(context => UpdateOrderAsync(context, order => order.MarkPaid()))
-                .Send(Queue(QueueNames.NotifyCustomerAboutConfirmation), context => new NotifyCustomerAboutConfirmation
-                {
-                    OrderId = context.Saga.CorrelationId,
-                    Amount = context.Message.Amount
-                })
-                .TransitionTo(Confirmed),
+            Confirm(When(ChargeSucceeded)),
             FailAfterReservation(When(ChargeDeclined), context => $"Payment: {context.Message.Reason}"),
-            // No money moved: the consumer of ChargePayment never calls the gateway. The stock is reserved, though.
-            FailAfterReservation(When(ChargePaymentFaulted), _ => "Payment: charge failed"));
+            // The saga never cancels a charge on its own: Payment's row decides what really happened.
+            AbandonCharge(When(ChargePaymentFaulted)),
+            AbandonCharge(WhenDeadline()));
+
+        During(AbandoningCharge,
+            Ignore(InventoryReserved),
+            Ignore(ReserveInventoryFaulted),
+            Ignore(ChargePaymentFaulted),
+            // The customer wanted it and paid; only our timing was off.
+            Confirm(When(ChargeSucceeded)),
+            FailAfterReservation(When(ChargeDeclined), context => $"Payment: {context.Message.Reason}"),
+            WhenDeadline()
+                .Then(context => Logger(context).LogError(
+                    "Payment did not answer for order {OrderId} after the charge was abandoned; a person has to check it",
+                    context.Saga.CorrelationId))
+                .TransitionTo(ChargeUnresolved));
+
+        During(ChargeUnresolved,
+            Ignore(InventoryReserved),
+            Ignore(ReserveInventoryFaulted),
+            Ignore(ChargePaymentFaulted),
+            Confirm(When(ChargeSucceeded)),
+            FailAfterReservation(When(ChargeDeclined), context => $"Payment: {context.Message.Reason}"));
 
         During(AwaitingInventoryRelease,
             Ignore(InventoryReserved),
             Ignore(ChargeDeclined),
             Ignore(ReserveInventoryFaulted),
             Ignore(ChargePaymentFaulted),
-            // Compensation has to succeed eventually, so a fault means "not yet": try again later, then give up.
+            // A fault and silence get the same policy: the attempt's deadline sends the release again.
             When(ReleaseInventoryFaulted)
+                .Then(context => Logger(context).LogWarning(
+                    "Releasing the stock for order {OrderId} faulted; it is sent again when the attempt's deadline passes",
+                    context.Saga.CorrelationId)),
+            WhenDeadline()
                 .IfElse(context => context.Saga.ReleaseRetryCount < _options.ReleaseMaxRetries,
                     retry => retry
                         .Then(context => context.Saga.ReleaseRetryCount++)
-                        .Schedule(ReleaseRetry, context => new RetryRelease { OrderId = context.Saga.CorrelationId }),
+                        .Send(Queue(QueueNames.ReleaseInventory), context => new ReleaseInventory
+                        {
+                            OrderId = context.Saga.CorrelationId
+                        })
+                        .Then(context => SetDeadline(context.Saga, ReleaseAttemptDelay(context.Saga.ReleaseRetryCount + 1))),
                     giveUp => giveUp
-                        .Then(LogReleaseGivenUp)
+                        .Then(context => Logger(context).LogError(
+                            "Releasing the stock for order {OrderId} failed after {Retries} retries; the stock stays held until someone acts",
+                            context.Saga.CorrelationId, context.Saga.ReleaseRetryCount))
                         .TransitionTo(ReleaseFailed)),
-            When(ReleaseRetry.Received)
-                .Send(Queue(QueueNames.ReleaseInventory), context => new ReleaseInventory
-                {
-                    OrderId = context.Saga.CorrelationId
-                }),
-            // Best effort: a retry already on its way is ignored in Failed.
-            When(InventoryReleased)
-                .Unschedule(ReleaseRetry)
-                .TransitionTo(Failed));
+            Finish(When(InventoryReleased), Failed));
 
         During(Confirmed,
             Ignore(InventoryReserved),
             Ignore(ChargeSucceeded),
-            Ignore(ReserveInventoryFaulted));
+            Ignore(ReserveInventoryFaulted),
+            Ignore(ChargePaymentFaulted),
+            WhenDeadline().Finalize());
 
-        // Failed is reached both from a failed reservation and from a declined charge, so for some of these
-        // the reply could in theory contradict the first one instead of repeating it. That should not happen
-        // while each command is sent once per order. ChargeSucceeded is left out on purpose: money may have moved.
+        // ChargeSucceeded is left out on purpose: the saga only cancels after Payment said no money moved,
+        // so a success here is a bug, and it goes to the error queue for a person.
         During(Failed,
-            Ignore(InventoryReserved),
             Ignore(InventoryReserveFailed),
             Ignore(ChargeDeclined),
             Ignore(InventoryReleased),
@@ -148,7 +179,9 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
             Ignore(ChargePaymentFaulted),
             // Several release commands can be in flight (retries, or a person moving them back from the error queue).
             Ignore(ReleaseInventoryFaulted),
-            Ignore(ReleaseRetry.AnyReceived));
+            // The reservation went through after the saga stopped waiting for it: give the stock back.
+            StartRelease(When(InventoryReserved)),
+            WhenDeadline().Finalize());
 
         // A person can move the release commands back from release-inventory_error; a release that works ends the saga.
         During(ReleaseFailed,
@@ -158,48 +191,95 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
             Ignore(ReserveInventoryFaulted),
             Ignore(ChargePaymentFaulted),
             Ignore(ReleaseInventoryFaulted),
-            Ignore(ReleaseRetry.AnyReceived),
-            When(InventoryReleased)
-                .TransitionTo(Failed));
+            Finish(When(InventoryReleased), Failed));
+
+        // Finalize() after FinishedSagaRetention moves the saga to Final, and the repository deletes its row.
+        SetCompletedWhenFinalized();
     }
+
+    /// <summary>The current deadline. Handling it consumes the token, so the same deadline can't act twice.</summary>
+    private EventActivityBinder<OrderState, DeadlineReached> WhenDeadline() =>
+        When(DeadlineReached, IsCurrent)
+            .Then(context => ClearDeadline(context.Saga));
+
+    private static bool IsCurrent(BehaviorContext<OrderState, DeadlineReached> context) =>
+        context.Saga.DeadlineToken == context.Message.Token;
+
+    private static void SetDeadline(OrderState saga, TimeSpan delay)
+    {
+        saga.DeadlineAt = DateTimeOffset.UtcNow + delay;
+        saga.DeadlineToken = Guid.NewGuid();
+    }
+
+    private static void ClearDeadline(OrderState saga)
+    {
+        saga.DeadlineAt = null;
+        saga.DeadlineToken = null;
+    }
+
+    /// <summary>Enters a finished state; the saga row is deleted when the retention deadline passes.</summary>
+    private EventActivityBinder<OrderState, T> Finish<T>(EventActivityBinder<OrderState, T> binder, State state) where T : class =>
+        binder
+            .Then(context => SetDeadline(context.Saga, _options.FinishedSagaRetention))
+            .TransitionTo(state);
+
+    private EventActivityBinder<OrderState, PaymentCompletedEvent> Confirm(EventActivityBinder<OrderState, PaymentCompletedEvent> binder) =>
+        Finish(binder
+            .ThenAsync(context => UpdateOrderAsync(context, order => order.MarkPaid()))
+            .Send(Queue(QueueNames.NotifyCustomerAboutConfirmation), context => new NotifyCustomerAboutConfirmation
+            {
+                OrderId = context.Saga.CorrelationId,
+                Amount = context.Message.Amount
+            }), Confirmed);
+
+    private EventActivityBinder<OrderState, T> AbandonCharge<T>(EventActivityBinder<OrderState, T> binder) where T : class =>
+        binder
+            .Send(Queue(QueueNames.AbandonCharge), context => new AbandonCharge
+            {
+                OrderId = context.Saga.CorrelationId
+            })
+            .Then(context => SetDeadline(context.Saga, _options.AbandonChargeDeadline))
+            .TransitionTo(AbandoningCharge);
 
     private EventActivityBinder<OrderState, T> FailBeforeReservation<T>(
         EventActivityBinder<OrderState, T> binder, Func<BehaviorContext<OrderState, T>, string> reason) where T : class =>
-        binder
+        Finish(binder
             .ThenAsync(context => UpdateOrderAsync(context, order => order.Cancel(reason(context))))
             .Send(Queue(QueueNames.NotifyCustomerAboutFailure), context => new NotifyCustomerAboutFailure
             {
                 OrderId = context.Saga.CorrelationId
-            })
-            .TransitionTo(Failed);
+            }), Failed);
 
     private EventActivityBinder<OrderState, T> FailAfterReservation<T>(
         EventActivityBinder<OrderState, T> binder, Func<BehaviorContext<OrderState, T>, string> reason) where T : class =>
-        binder
+        StartRelease(binder
             .ThenAsync(context => UpdateOrderAsync(context, order => order.Cancel(reason(context))))
             .Send(Queue(QueueNames.NotifyCustomerAboutFailure), context => new NotifyCustomerAboutFailure
             {
                 OrderId = context.Saga.CorrelationId
-            })
+            }));
+
+    /// <summary>Sends the first release attempt; its deadline sends the next one (see <see cref="ReleaseAttemptDelay"/>).</summary>
+    private EventActivityBinder<OrderState, T> StartRelease<T>(EventActivityBinder<OrderState, T> binder) where T : class =>
+        binder
+            .Then(context => context.Saga.ReleaseRetryCount = 0)
             .Send(Queue(QueueNames.ReleaseInventory), context => new ReleaseInventory
             {
                 OrderId = context.Saga.CorrelationId
             })
+            .Then(context => SetDeadline(context.Saga, ReleaseAttemptDelay(1)))
             .TransitionTo(AwaitingInventoryRelease);
 
-    private TimeSpan ReleaseRetryDelay(int retry)
+    /// <summary>How long attempt <paramref name="attempt"/> (1-based) waits: base × 2^(attempt-1), ± 20 % jitter.</summary>
+    private TimeSpan ReleaseAttemptDelay(int attempt)
     {
-        var exponential = _options.ReleaseRetryBaseDelay * Math.Pow(2, Math.Max(retry - 1, 0));
+        var exponential = _options.ReleaseRetryBaseDelay * Math.Pow(2, Math.Max(attempt - 1, 0));
         var jitter = 0.8 + Random.Shared.NextDouble() * 0.4;
         return exponential * jitter;
     }
 
-    private void LogReleaseGivenUp(BehaviorContext<OrderState, Fault<ReleaseInventory>> context)
-    {
-        var logger = context.GetPayload<IServiceProvider>().GetRequiredService<ILogger<OrderStateMachine>>();
-        logger.LogError("Releasing the stock for order {OrderId} failed after {Retries} retries; the stock stays held until someone acts",
-            context.Saga.CorrelationId, context.Saga.ReleaseRetryCount);
-    }
+    private static ILogger Logger(BehaviorContext<OrderState> context) =>
+        context.GetPayload<IServiceProvider>().GetRequiredService<ILogger<OrderStateMachine>>();
 
     private static Uri Queue(string name) => new($"queue:{name}");
 

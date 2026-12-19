@@ -219,8 +219,6 @@ namespace Payment.Worker.Data.Migrations
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "Payment.Worker.Data.PaymentRecord.Amount#Money", b1 =>
                         {
-                            b1.IsRequired();
-
                             b1.Property<decimal>("Amount")
                                 .HasColumnType("numeric")
                                 .HasColumnName("Amount");
@@ -234,7 +232,10 @@ namespace Payment.Worker.Data.Migrations
 
                     b.HasKey("OrderId");
 
-                    b.ToTable("Payments", (string)null);
+                    b.ToTable("Payments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Payments_AmountUnlessAbandoned", "\"Amount\" IS NOT NULL OR \"Status\" = 'Abandoned'");
+                        });
                 });
 
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.OutboxMessage", b =>

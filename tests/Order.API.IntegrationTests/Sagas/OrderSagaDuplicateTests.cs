@@ -149,13 +149,14 @@ public class OrderSagaDuplicateTests(OrderApiFixture fixture)
         await AssertStateAsync(order, "Failed", OrderStatus.Cancelled);
     }
 
+    // A StockReserved in Failed is not in this list: since slice 5 it means a reservation that went through after
+    // the saga stopped waiting for it, and the stock is released (see OrderSagaDeadlineTests).
     [Fact]
     public async Task Duplicates_InFailedAfterADeclinedCharge_AreIgnored()
     {
         var order = await CreateAwaitingReleaseAsync();
         await DeliverAsync(Released(order));
 
-        await DeliverAsync(Reserved(order));
         await DeliverAsync(Declined(order));
         await DeliverAsync(Released(order));
 
@@ -174,7 +175,7 @@ public class OrderSagaDuplicateTests(OrderApiFixture fixture)
 
         await fixture.Events.PublishAsync(Completed(order));
 
-        // Money may have moved, so it must end up as a fault and not disappear.
+        // The saga cancels only after Payment said no money moved, so this is a bug: it must end up as a fault, not disappear.
         await Commands.WaitForAsync<Fault<PaymentCompletedEvent>>(f => f.Message.OrderId == order.Id, Ct);
         await AssertStateAsync(order, "Failed", OrderStatus.Cancelled);
     }

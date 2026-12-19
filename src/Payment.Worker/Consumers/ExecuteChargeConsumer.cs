@@ -57,7 +57,7 @@ public class ExecuteChargeConsumer(
 
             if (outcome.Succeeded)
             {
-                await context.Publish(new PaymentCompletedEvent { OrderId = message.OrderId, Amount = tracked.Amount }, cancellationToken);
+                await context.Publish(new PaymentCompletedEvent { OrderId = message.OrderId, Amount = message.Amount }, cancellationToken);
                 logger.LogInformation("Payment completed for order {OrderId}", message.OrderId);
             }
             else

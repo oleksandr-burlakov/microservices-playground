@@ -1,7 +1,5 @@
 using System.Net.Http.Json;
 using MassTransit;
-using Microsoft.Extensions.DependencyInjection;
-using Order.API.Data;
 using Order.API.IntegrationTests.Infrastructure;
 using Order.API.IntegrationTests.TestDoubles;
 using Order.API.Models;
@@ -14,7 +12,7 @@ namespace Order.API.IntegrationTests.Sagas;
 
 /// <summary>
 /// Faults: a worker kept throwing on a command. The listener plays the workers and throws on purpose, so the
-/// faults are real ones published by MassTransit. The fixture's release retries wait 0.2, 0.4, 0.8, 1.6, 3.2 s (±20 %).
+/// faults are real ones published by MassTransit. Release attempts are driven by fast-forwarding their deadlines.
 /// </summary>
 public class OrderSagaFaultTests(OrderApiFixture fixture)
 {
@@ -63,19 +61,11 @@ public class OrderSagaFaultTests(OrderApiFixture fixture)
         await fixture.WaitUntilConsumedAsync(messageId, Ct);
     }
 
-    private async Task WaitForSagaStateAsync(Guid id, string expected)
+    /// <summary>Lets the current release attempt's deadline pass and waits for the release to be sent again.</summary>
+    private async Task ExpireAndWaitForReleaseAsync(Guid orderId, int sent)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        try
-        {
-            while (await fixture.GetSagaStateAsync(id, timeout.Token) != expected)
-                await Task.Delay(TimeSpan.FromMilliseconds(200), timeout.Token);
-        }
-        catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
-        {
-            throw new TimeoutException($"Saga {id} did not reach {expected} (it is {await fixture.GetSagaStateAsync(id, Ct)}).");
-        }
+        await fixture.ExpireDeadlineAsync(orderId, Ct);
+        await WaitForReleaseCommandsAsync(orderId, sent);
     }
 
     private async Task<OrderEntity> GetOrderAsync(Guid id) =>
@@ -118,7 +108,7 @@ public class OrderSagaFaultTests(OrderApiFixture fixture)
     }
 
     [Fact]
-    public async Task ChargePaymentFaulted_CancelsTheOrder_AndReleasesTheStock()
+    public async Task ChargePaymentFaulted_AsksPaymentToAbandonTheCharge_AndWaitsForTheAnswer()
     {
         var product = fixture.ProductApi.AddProduct();
         var order = await CreateOrderAsync(product.Id);
@@ -127,40 +117,73 @@ public class OrderSagaFaultTests(OrderApiFixture fixture)
 
         await fixture.Events.PublishAsync(new StockReservedEvent { OrderId = order.Id, ProductId = order.ProductId, Quantity = order.Quantity });
 
-        await Commands.WaitForAsync<NotifyCustomerAboutFailure>(c => c.OrderId == order.Id, Ct);
+        // A ChargePayment moved back from the error queue could still charge, so the saga doesn't cancel on its own.
+        await Commands.WaitForAsync<AbandonCharge>(c => c.OrderId == order.Id, Ct);
+        await fixture.WaitForSagaStateAsync(order.Id, "AbandoningCharge", Ct);
+        Assert.Equal(OrderStatus.Reserved, (await GetOrderAsync(order.Id)).Status);
+        Assert.False(Commands.Has<NotifyCustomerAboutFailure>(c => c.OrderId == order.Id));
+        Assert.False(Commands.Has<ReleaseInventory>(c => c.OrderId == order.Id));
+
+        // Payment wrote the tombstone and reports that no money moved.
+        await fixture.Events.PublishAsync(new PaymentFailedEvent { OrderId = order.Id, Reason = "Payment abandoned" });
+
         await Commands.WaitForAsync<ReleaseInventory>(c => c.OrderId == order.Id, Ct);
+        await Commands.WaitForAsync<NotifyCustomerAboutFailure>(c => c.OrderId == order.Id, Ct);
         var cancelled = await GetOrderAsync(order.Id);
         Assert.Equal(OrderStatus.Cancelled, cancelled.Status);
-        Assert.Equal("Payment: charge failed", cancelled.CancellationReason);
+        Assert.Equal("Payment: Payment abandoned", cancelled.CancellationReason);
         Assert.Equal("AwaitingInventoryRelease", await fixture.GetSagaStateAsync(order.Id, Ct));
     }
 
     [Fact]
-    public async Task ReleaseFaultsTwice_IsSentAgain_ThenTheSagaEndsAsFailed()
+    public async Task ReleaseFault_AloneSendsNothing_TheAttemptsDeadlineDoes()
     {
-        var order = await CreateAwaitingReleaseAsync(releaseFailures: 2);
+        var order = await CreateAwaitingReleaseAsync(releaseFailures: 1);
 
-        await WaitForReleaseCommandsAsync(order.Id, 3);
+        await Poll(() => fixture.Logs.Count($"Releasing the stock for order {order.Id} faulted") == 1, "the fault is handled");
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        Assert.Equal(1, Commands.Count<ReleaseInventory>(c => c.OrderId == order.Id));
+
+        await ExpireAndWaitForReleaseAsync(order.Id, 2);
         await fixture.Events.PublishAsync(new StockReleasedEvent { OrderId = order.Id });
 
-        await WaitForSagaStateAsync(order.Id, "Failed");
-        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+        await fixture.WaitForSagaStateAsync(order.Id, "Failed", Ct);
+    }
+
+    [Fact]
+    public async Task ReleaseFaultsOrStaysSilent_IsSentAgainOnEachDeadline_ThenTheSagaEndsAsFailed()
+    {
+        // The first attempt faults, the second gets no answer at all, the third works.
+        var order = await CreateAwaitingReleaseAsync(releaseFailures: 1);
+        await WaitForReleaseCommandsAsync(order.Id, 1);
+
+        await ExpireAndWaitForReleaseAsync(order.Id, 2);
+        await ExpireAndWaitForReleaseAsync(order.Id, 3);
+        await fixture.Events.PublishAsync(new StockReleasedEvent { OrderId = order.Id });
+
+        await fixture.WaitForSagaStateAsync(order.Id, "Failed", Ct);
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
         Assert.Equal(3, Commands.Count<ReleaseInventory>(c => c.OrderId == order.Id));
     }
 
     [Fact]
-    public async Task ReleaseKeepsFaulting_GivesUpAfterFiveRetries_AndAManualReleaseEndsTheSaga()
+    public async Task ReleaseKeepsFailing_GivesUpAfterFiveRetries_AndAManualReleaseEndsTheSaga()
     {
         var order = await CreateAwaitingReleaseAsync(releaseFailures: int.MaxValue);
+        await WaitForReleaseCommandsAsync(order.Id, 1);
 
-        await WaitForSagaStateAsync(order.Id, "ReleaseFailed");
-        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
-        Assert.Equal(6, Commands.Count<ReleaseInventory>(c => c.OrderId == order.Id)); // the first send + 5 retries
+        for (var sent = 2; sent <= 6; sent++)
+            await ExpireAndWaitForReleaseAsync(order.Id, sent); // the first send + 5 retries
+        await fixture.ExpireDeadlineAsync(order.Id, Ct);
+
+        await fixture.WaitForSagaStateAsync(order.Id, "ReleaseFailed", Ct);
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        Assert.Equal(6, Commands.Count<ReleaseInventory>(c => c.OrderId == order.Id));
         Assert.Equal(1, fixture.Logs.Count($"Releasing the stock for order {order.Id} failed after 5 retries"));
 
         // Leftovers while in ReleaseFailed are ignored.
         await DeliverFaultAsync(new ReleaseInventory { OrderId = order.Id });
-        await DeliverAsync(new RetryRelease { OrderId = order.Id });
+        await DeliverAsync(new DeadlineReached { OrderId = order.Id, Token = Guid.NewGuid() });
         Assert.Equal("ReleaseFailed", await fixture.GetSagaStateAsync(order.Id, Ct));
 
         // A person moved the commands back from the error queue and one of them worked.
@@ -169,48 +192,17 @@ public class OrderSagaFaultTests(OrderApiFixture fixture)
     }
 
     [Fact]
-    public async Task LateFaultsAndRetries_InFailed_AreIgnored()
+    public async Task LateFaultsAndDeadlines_InFailed_AreIgnored()
     {
         var order = await CreateAwaitingReleaseAsync(releaseFailures: 0);
         await Commands.WaitForAsync<ReleaseInventory>(c => c.OrderId == order.Id, Ct);
         await DeliverAsync(new StockReleasedEvent { OrderId = order.Id });
 
         await DeliverFaultAsync(new ReleaseInventory { OrderId = order.Id });
-        await DeliverAsync(new RetryRelease { OrderId = order.Id });
+        await DeliverAsync(new DeadlineReached { OrderId = order.Id, Token = Guid.NewGuid() });
         await DeliverFaultAsync(new ChargePayment { OrderId = order.Id, Amount = order.TotalPrice });
 
         Assert.Equal("Failed", await fixture.GetSagaStateAsync(order.Id, Ct));
         Assert.Equal(1, Commands.Count<ReleaseInventory>(c => c.OrderId == order.Id));
     }
-
-    [Fact]
-    public async Task ScheduledMessages_AreStoredByQuartz_InTheOrdersDatabase()
-    {
-        using var scope = fixture.Services.CreateScope();
-        var scheduler = scope.ServiceProvider.GetRequiredService<IMessageScheduler>();
-        var orderId = Guid.NewGuid();
-
-        // Far in the future, so it is still waiting when we look. Its order has no saga, so it would do nothing anyway.
-        var scheduled = await scheduler.SchedulePublish(DateTime.UtcNow.AddHours(1), new RetryRelease { OrderId = orderId }, Ct);
-        // Order.API uses the bus outbox: the schedule request leaves only when the DbContext is saved.
-        await scope.ServiceProvider.GetRequiredService<OrderDbContext>().SaveChangesAsync(Ct);
-
-        List<TriggerRow> triggers = [];
-        await Poll(() =>
-        {
-            triggers = fixture.QueryAsync<TriggerRow>(
-                $"SELECT t.sched_name AS \"SchedulerName\", t.misfire_instr AS \"MisfireInstruction\" FROM qrtz_triggers t WHERE t.trigger_name = {scheduled.TokenId.ToString("N")}",
-                Ct).GetAwaiter().GetResult();
-            return triggers.Count == 1;
-        }, "the scheduled message to be stored as a Quartz trigger");
-
-        Assert.Equal("order-api", triggers[0].SchedulerName);
-        // 1 = fire now: a trigger that came due while every replica was down fires as soon as one is back (saga.md).
-        Assert.Equal(1, triggers[0].MisfireInstruction);
-
-        await scheduler.CancelScheduledPublish<RetryRelease>(scheduled.TokenId);
-        await scope.ServiceProvider.GetRequiredService<OrderDbContext>().SaveChangesAsync(Ct);
-    }
-
-    public sealed record TriggerRow(string SchedulerName, int MisfireInstruction);
 }
