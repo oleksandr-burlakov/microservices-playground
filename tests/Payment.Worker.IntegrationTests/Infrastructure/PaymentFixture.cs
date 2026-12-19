@@ -1,5 +1,6 @@
 using Payment.Worker.Data;
 using Payment.Worker.IntegrationTests.TestDoubles;
+using Payment.Worker.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,8 @@ public sealed class PaymentFixture : IAsyncLifetime
     public CapturingLoggerProvider Logs { get; } = new();
     public TestBus Bus { get; private set; } = null!;
 
+    public ScriptedPaymentGateway Gateway => _host!.Services.GetRequiredService<ScriptedPaymentGateway>();
+
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _rabbit.StartAsync());
@@ -49,10 +52,17 @@ public sealed class PaymentFixture : IAsyncLifetime
             ["Chaos:Enabled"] = "false",
             ["Payment:FailureRate"] = "0",
             ["Payment:DelayMilliseconds"] = "0",
-            ["Payment:DeclineAbove"] = "100"
+            ["Payment:DeclineAbove"] = "100",
+            // Short sweeper timings, so the tests don't wait minutes.
+            ["Payment:SweeperMinAge"] = "00:00:02",
+            ["Payment:SweeperInterval"] = "00:00:00.500",
+            ["Payment:SweeperMaxAttempts"] = "3"
         });
         builder.Logging.AddProvider(Logs);
         builder.Services.AddPaymentWorker(builder.Configuration);
+        // Registered after the worker's own gateway, so this one wins.
+        builder.Services.AddSingleton<ScriptedPaymentGateway>();
+        builder.Services.AddSingleton<IPaymentGateway>(sp => sp.GetRequiredService<ScriptedPaymentGateway>());
         _host = builder.Build();
 
         // Applies the real migrations, including the MassTransit inbox/outbox tables.
@@ -72,6 +82,15 @@ public sealed class PaymentFixture : IAsyncLifetime
         using var scope = _host!.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         return await db.Payments.AsNoTracking().FirstOrDefaultAsync(p => p.OrderId == orderId, cancellationToken);
+    }
+
+    /// <summary>Puts a payment row straight into the database, e.g. one a crashed consumer left in Charging.</summary>
+    public async Task InsertPaymentAsync(PaymentRecord payment, CancellationToken cancellationToken)
+    {
+        using var scope = _host!.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<int> PaymentCountAsync(Guid orderId, CancellationToken cancellationToken)

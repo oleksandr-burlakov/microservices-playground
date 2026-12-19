@@ -22,6 +22,8 @@ public class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbCo
             entity.Property(p => p.OrderId).ValueGeneratedNever();
             entity.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(p => p.Reason).HasMaxLength(200);
+            // The consumer and the sweeper can try to resolve the same row; the loser fails on save and sees the result.
+            entity.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
 
             entity.ComplexProperty(p => p.Amount, price =>
             {

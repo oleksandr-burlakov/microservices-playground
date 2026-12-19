@@ -249,6 +249,12 @@ namespace Order.API.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int>("ReleaseRetryCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ReleaseRetryTokenId")
+                        .HasColumnType("uuid");
+
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Payment.Worker.Configuration.Options;
+using Payment.Worker.Models;
 using Payment.Worker.Services;
 using Shared.Contracts.SharedModels;
 
@@ -80,6 +81,19 @@ public class FakePaymentGatewayTests
         Assert.True(first.Succeeded);
         Assert.Equal(first, retry);
         Assert.False(otherKey.Succeeded);
+    }
+
+    [Fact]
+    public async Task ChargeStatus_ReportsWhatHappenedForTheKey()
+    {
+        var gateway = CreateGateway(failureRate: 0);
+        Guid charged = Guid.NewGuid(), declined = Guid.NewGuid();
+        await gateway.ChargeAsync(charged, Eur(1m), CancellationToken.None);
+        await gateway.ChargeAsync(declined, Eur(500m), CancellationToken.None);
+
+        Assert.Equal(ChargeStatus.Completed, await gateway.GetChargeStatusAsync(charged, CancellationToken.None));
+        Assert.Equal(ChargeStatus.Declined, await gateway.GetChargeStatusAsync(declined, CancellationToken.None));
+        Assert.Equal(ChargeStatus.NotFound, await gateway.GetChargeStatusAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
     private sealed class FixedRandom(double value) : Random

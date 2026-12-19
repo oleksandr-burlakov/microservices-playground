@@ -12,4 +12,10 @@ public class OrderState : SagaStateMachineInstance
 
     /// <summary>Saved from <c>OrderCreatedEvent</c>, needed later to build <c>ChargePayment</c>.</summary>
     public Money TotalPrice { get; set; } = null!;
+
+    /// <summary>How many times a faulted <c>ReleaseInventory</c> was scheduled to be sent again.</summary>
+    public int ReleaseRetryCount { get; set; }
+
+    /// <summary>Token of the pending scheduled <see cref="RetryRelease"/>, so it can be cancelled.</summary>
+    public Guid? ReleaseRetryTokenId { get; set; }
 }

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Order.API.Communication.Product;
 using Order.API.Data;
 using Order.API.IntegrationTests.TestDoubles;
@@ -35,6 +36,8 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
 
     public StubProductApi ProductApi { get; } = new();
 
+    public CapturingLoggerProvider Logs { get; } = new();
+
     public OrderEventListener Events => _events ?? throw new InvalidOperationException("Fixture is not initialized.");
 
     public async ValueTask InitializeAsync()
@@ -45,9 +48,23 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         _events = new OrderEventListener(_rabbit.Hostname, _rabbit.GetMappedPublicPort(5672), RabbitUser, RabbitPassword);
         await _events.StartAsync();
 
-        // Applies the real migrations, including the MassTransit outbox tables.
+        // Applies the real migrations (outbox and Quartz tables included) before the API starts:
+        // Quartz starts with the bus and needs its tables right away.
+        var options = new DbContextOptionsBuilder<OrderDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options;
+        await using (var db = new OrderDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+        }
+
+        _ = Services; // starts the API
+    }
+
+    /// <summary>Runs a query against the orders database, e.g. to look at Quartz's tables.</summary>
+    public async Task<List<T>> QueryAsync<T>(FormattableString sql, CancellationToken cancellationToken)
+    {
         using var scope = Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<OrderDbContext>().Database.MigrateAsync();
+        var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+        return await db.Database.SqlQuery<T>(sql).ToListAsync(cancellationToken);
     }
 
     public async Task<string?> GetSagaStateAsync(Guid orderId, CancellationToken cancellationToken)
@@ -117,6 +134,9 @@ public sealed class OrderApiFixture : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("RabbitMq:Password", RabbitPassword);
         builder.UseSetting("ProductApi:Url", "http://product-api.test"); // never called, the stub answers
         builder.UseSetting("Chaos:Enabled", "false");
+        // Release retries after 0.2, 0.4, 0.8, 1.6, 3.2 s instead of minutes.
+        builder.UseSetting("Saga:ReleaseRetryBaseDelay", "00:00:00.200");
+        builder.ConfigureLogging(logging => logging.AddProvider(Logs));
 
         builder.ConfigureTestServices(services =>
         {

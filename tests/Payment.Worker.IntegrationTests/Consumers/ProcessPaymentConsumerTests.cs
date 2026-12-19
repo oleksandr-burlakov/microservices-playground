@@ -71,7 +71,7 @@ public class ProcessPaymentConsumerTests(PaymentFixture fixture)
         await fixture.Bus.SendAsync(ExecuteCharge.QueueName, new ExecuteCharge { OrderId = message.OrderId, Amount = message.Amount });
 
         await fixture.EventuallyAsync(
-            () => Task.FromResult(fixture.Logs.Count($"Order {message.OrderId} was already charged, skipping") == 1),
+            () => Task.FromResult(fixture.Logs.Count($"Order {message.OrderId} is already Completed, skipping") == 1),
             "the second ExecuteCharge was skipped", Ct);
         await Task.Delay(TimeSpan.FromSeconds(2), Ct);
 

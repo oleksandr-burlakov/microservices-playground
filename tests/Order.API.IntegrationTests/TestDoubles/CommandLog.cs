@@ -6,8 +6,34 @@ namespace Order.API.IntegrationTests.TestDoubles;
 public sealed class CommandLog
 {
     private readonly ConcurrentQueue<object> _received = new();
+    private readonly ConcurrentQueue<FailRule> _failRules = new();
 
     public void Add(object command) => _received.Enqueue(command);
+
+    /// <summary>The worker throws on matching commands, the given number of times, which makes MassTransit publish a real <c>Fault&lt;T&gt;</c>.</summary>
+    public void FailWhen<T>(Func<T, bool> predicate, int times = int.MaxValue) where T : class =>
+        _failRules.Enqueue(new FailRule(command => command is T typed && predicate(typed), times));
+
+    /// <summary>Whether the worker should throw on this command; uses up one failure of the matching rule.</summary>
+    public bool ShouldFail(object command)
+    {
+        foreach (var rule in _failRules)
+        {
+            if (rule.Matches(command) && rule.TryUse())
+                return true;
+        }
+
+        return false;
+    }
+
+    private sealed class FailRule(Func<object, bool> matches, int times)
+    {
+        private int _remaining = times;
+
+        public bool Matches(object command) => matches(command);
+
+        public bool TryUse() => Interlocked.Decrement(ref _remaining) >= 0;
+    }
 
     public bool Has<T>(Func<T, bool> predicate) where T : class => _received.OfType<T>().Any(predicate);
 

@@ -10,6 +10,9 @@ public interface IPaymentGateway
 {
     /// <summary>Calling again with the same <paramref name="idempotencyKey"/> returns the first outcome instead of charging again.</summary>
     Task<PaymentOutcome> ChargeAsync(Guid idempotencyKey, Money amount, CancellationToken cancellationToken);
+
+    /// <summary>Asks what happened to the charge made with this key. Throws when the gateway cannot be reached.</summary>
+    Task<ChargeStatus> GetChargeStatusAsync(Guid idempotencyKey, CancellationToken cancellationToken);
 }
 
 public class FakePaymentGateway(IOptions<PaymentOptions> options, Random random) : IPaymentGateway
@@ -25,6 +28,14 @@ public class FakePaymentGateway(IOptions<PaymentOptions> options, Random random)
             await Task.Delay(_options.DelayMilliseconds, cancellationToken);
 
         return _outcomes.GetOrAdd(idempotencyKey, _ => Decide(amount));
+    }
+
+    public Task<ChargeStatus> GetChargeStatusAsync(Guid idempotencyKey, CancellationToken cancellationToken)
+    {
+        var status = _outcomes.TryGetValue(idempotencyKey, out var outcome)
+            ? outcome.Succeeded ? ChargeStatus.Completed : ChargeStatus.Declined
+            : ChargeStatus.NotFound;
+        return Task.FromResult(status);
     }
 
     private PaymentOutcome Decide(Money amount)

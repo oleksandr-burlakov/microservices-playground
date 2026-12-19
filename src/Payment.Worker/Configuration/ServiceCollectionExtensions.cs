@@ -29,13 +29,22 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(Random.Shared);
         services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
 
-        services.AddDbContext<PaymentDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("Default")
-                              ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));
+        var connectionString = configuration.GetConnectionString("Default")
+                               ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.");
+        services.AddDbContext<PaymentDbContext>(options => options.UseNpgsql(connectionString));
+        // For the short transaction that commits "Charging" before the gateway call, apart from the outbox transaction.
+        services.AddDbContextFactory<PaymentDbContext>(options => options.UseNpgsql(connectionString), ServiceLifetime.Scoped);
+
+        services.AddHostedService<ChargeSweeper>();
 
         services.AddMassTransit(x =>
         {
-            x.AddEntityFrameworkOutbox<PaymentDbContext>(o => o.UsePostgres());
+            x.AddEntityFrameworkOutbox<PaymentDbContext>(o =>
+            {
+                o.UsePostgres();
+                o.IsolationLevel = System.Data.IsolationLevel.ReadCommitted;
+                o.UseBusOutbox();
+            });
             x.AddConfigureEndpointsCallback((context, _, endpoint) =>
             {
                 endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(5)));

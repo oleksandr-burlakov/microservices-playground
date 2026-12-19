@@ -56,6 +56,10 @@ public sealed class OrderEventListener : IAsyncDisposable
     private Task Record(object command)
     {
         Commands.Add(command);
+        // The listener's endpoints have no retries, so MassTransit publishes Fault<T> right away.
+        if (Commands.ShouldFail(command))
+            throw new InvalidOperationException("Simulated worker failure");
+
         return Task.CompletedTask;
     }
 
@@ -67,6 +71,18 @@ public sealed class OrderEventListener : IAsyncDisposable
     /// <summary>Publishes with a chosen MessageId, so a test can wait until the API has consumed exactly this message.</summary>
     public Task PublishAsync<T>(T message, Guid messageId) where T : class =>
         _bus.Publish(message, context => context.MessageId = messageId);
+
+    /// <summary>Publishes a fault for a command by hand, e.g. a late one that arrives after the saga moved on.</summary>
+    public Task PublishFaultAsync<T>(T command, Guid messageId) where T : class =>
+        _bus.Publish<Fault<T>>(new
+        {
+            Message = command,
+            FaultId = Guid.NewGuid(),
+            FaultedMessageId = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow,
+            Exceptions = Array.Empty<ExceptionInfo>(),
+            FaultMessageTypes = Array.Empty<string>()
+        }, context => context.MessageId = messageId);
 
     public async Task<OrderCreatedEvent> WaitForAsync(Guid orderId, CancellationToken cancellationToken)
     {

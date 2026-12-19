@@ -12,6 +12,7 @@
         <PackageReference Include="FluentValidation" Version="12.1.0" />
         <PackageReference Include="MassTransit" Version="8.5.12" />
         <PackageReference Include="MassTransit.Abstractions" Version="8.5.12" />
+        <PackageReference Include="MassTransit.Quartz" Version="8.5.12" />
         <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.12" />
         <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.12" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
@@ -27,12 +28,17 @@
         <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
         <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
         <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+        <PackageReference Include="Quartz.Serialization.SystemTextJson" Version="3.22.0" />
     </ItemGroup>
 
     <ItemGroup>
       <Content Include="..\..\.dockerignore">
         <Link>.dockerignore</Link>
       </Content>
+    </ItemGroup>
+
+    <ItemGroup>
+      <EmbeddedResource Include="Data\Migrations\Sql\*.sql" />
     </ItemGroup>
 
     <ItemGroup>

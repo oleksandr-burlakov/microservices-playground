@@ -19,6 +19,7 @@ using Order.API.Configuration.Options;
 using Order.API.Sagas;
 using Order.API.Services;
 using Order.API.Validators;
+using Quartz;
 using Shared.Chaos;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -57,10 +58,34 @@ builder.Services.AddOptions<RabbitMqOptions>()
     .BindConfiguration(RabbitMqOptions.SectionName)
     .ValidateDataAnnotations()
     .ValidateOnStart();
+builder.Services.AddOptions<SagaOptions>()
+    .BindConfiguration(SagaOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 
-builder.Services.AddDbContext<OrderDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")
-                      ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.")));
+var ordersConnectionString = builder.Configuration.GetConnectionString("Default")
+                             ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.");
+builder.Services.AddDbContext<OrderDbContext>(options => options.UseNpgsql(ordersConnectionString));
+
+// The saga's delayed messages (release retries, later the charge timeout). Stored in the orders database, so they survive
+// a RabbitMQ node loss. The replicas form one Quartz cluster on the shared tables, so a trigger fires on one of them.
+// The tables come from an EF migration (AddQuartzTables). Quartz is started and stopped with the bus (AddQuartzConsumers).
+builder.Services.AddQuartz(q =>
+{
+    q.SchedulerName = "order-api";
+    q.SchedulerId = "AUTO";
+    q.UsePersistentStore(store =>
+    {
+        store.UseProperties = true;
+        store.UsePostgres(postgres =>
+        {
+            postgres.ConnectionString = ordersConnectionString;
+            postgres.TablePrefix = "qrtz_";
+        });
+        store.UseClustering();
+        store.UseSystemTextJsonSerializer();
+    });
+});
 
 builder.Services.AddChaos(builder.Configuration);
 
@@ -77,6 +102,9 @@ builder.Services.AddScoped<IValidator<CreateOrderRequest>, CreateOrderRequestVal
 builder.Services.AddMassTransit(x =>
 {
     x.ConfigureHealthCheckOptions(cfg => cfg.MinimalFailureStatus = HealthStatus.Degraded);
+    // Scheduled messages are published to the "quartz" queue, where Quartz stores them.
+    x.AddPublishMessageScheduler();
+    x.AddQuartzConsumers();
     x.AddEntityFrameworkOutbox<OrderDbContext>(o =>
     {
         o.UsePostgres();
@@ -104,6 +132,7 @@ builder.Services.AddMassTransit(x =>
             h.Password(rabbit.Password);
         });
 
+        cfg.UsePublishMessageScheduler();
         cfg.ConfigureEndpoints(context);
     });
 });
